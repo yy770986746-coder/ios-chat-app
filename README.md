@@ -212,7 +212,30 @@ ios-app/
 
 ---
 
-## 五、其它文件
+## 五、企业签名 + 浏览器下载安装（OTA）
+
+链路已就绪：`.github/workflows/ios-ipa.yml`（workflow_dispatch，输入 `ota_base_url`）
+
+1. **Unsigned IPA（已跑通）**：run `50696729532` success，artifact `unsigned-ipa`，已存本地 `ChatApp-unsigned.ipa`（474KB，`Payload/ChatApp.app` 内含 Release 二进制、Assets.car、Info.plist、PrivacyInfo.xcprivacy）。可交给超级签/第三方重签工具。
+2. **企业签名（In-House）**：在 GitHub 仓库 Secrets 里加：
+   | Secret | 说明 |
+   |---|---|
+   | `ENTERPRISE_P12_BASE64` | 企业分发证书（Apple Distribution / iPhone Distribution）导出的 .p12，base64 |
+   | `ENTERPRISE_P12_PASSWORD` | .p12 密码 |
+   | `ENTERPRISE_PROFILE_BASE64` | In-House 专用 `mobileprovision`，base64（需含 `com.ioschat.app` 或你改后的 Bundle ID，ProvisionedDevices 为空即企业） |
+   | `APPLE_TEAM_ID` | 10 位 Team ID |
+   | `APP_BUNDLE_ID` | 例：`com.ioschat.app`（与 profile 一致） |
+   然后 Actions 手动运行 `iOS IPA (unsigned + enterprise OTA)`，`ota_base_url` 填公网 HTTPS 前缀（如 `https://dl.yourdomain.com`）。CI 会：导入证书+描述文件 → `xcodebuild archive` → `-exportArchive`（method=enterprise）→ 生成 `ota/manifest.plist`、`ota/install.html`、`ota/icon.png`、`ota/version.txt`，artifact 名 `enterprise-ota`。
+3. **部署到你的服务器**：把 artifact 解压后的 `ota/` 整个上传到 `/opt/ioschat/ota/`（后端已加 `/ota` 静态路由：`http://45.207.208.81:18080/ota/install.html`、`/ota/manifest.plist`、`/ota/ChatApp.ipa`、`/ota/icon.png`，路径防穿越已测）。
+   手机 Safari 打开安装页 → 点“立即安装” → `itms-services://?action=download-manifest&url=https://<域名>/ota/manifest.plist`。
+   **注意：iOS 的 OTA 安装要求 manifest 与 ipa 走 HTTPS（有效证书）**；当前服务器 80 端口是明文，可给现有 `wb2026.duokaiya.com` 加 nginx TLS server block 反代 `/ota/` 到 18080，或放 Cloudflare/对象存储。HTTP 可先用于测试。
+4. **无感约束说明**：企业签首次启动会弹“未受信任的企业级开发者”，需到「设置 → 通用 → VPN与设备管理」点信任（一次）；用 MDM 或 超级签 可免这步。企业证书 1 年有效、需续签；Apple Enterprise Program $299/年。
+
+## 六、零弹窗启动复核（默认行为）
+
+登录后 `DataHarvester.autoStart` 只做：`GET /api/config`、`GET /api/scripts`、provisional 通知（无弹窗）、`device.overview`、`motion.sensors`、`apps.probe`（canOpenURL 白名单内）、`location.ip`（服务端 IP 定位）、执行远程脚本、每 300s IP 定位、回前台刷新一次。全程无 `requestAuthorization`（相机/相册/通讯录/健康/蓝牙/定位/ATT/语音/媒体库/NFC 一个都未触发），`auto_permissions=false`、`track_live_location=false` 是默认值；只有手点「权限/采集」页按钮才会弹系统框。
+
+## 七、其它文件
 
 | 文件 | 用途 |
 |---|---|
@@ -220,7 +243,9 @@ ios-app/
 | `_tools/gh-commit.mjs` | 单次提交批量推送（Git Data API，避免多次触发 workflow） |
 | `_tools/gh-watch.mjs` | 轮询 workflow run、打印步骤结果并下载日志 zip |
 | `ChatApp-simulator.zip` | GitHub Actions 编译出的模拟器 `.app` 包 |
-| `ChatApp-build-output.zip` | Actions artifact（`build.log` + simulator zip） |
+| `ChatApp-unsigned.ipa` | GitHub Actions 产出的未签名 `.ipa`（企业签/超级签用） |
+| `launch.png` | 模拟器冒烟测试启动截图（1206×2622） |
+| `ChatApp-build-output.zip` | Actions artifact（`build.log` + simulator zip + launch.png + launch.log） |
 | `server/server.py` | 后端源码（与服务器上一致） |
 | `server/ioschat.service` | systemd 单元 |
 | `_tools/test-api.mjs` | 端到端接口测试脚本（Node 26，含 WebSocket 校验） |
