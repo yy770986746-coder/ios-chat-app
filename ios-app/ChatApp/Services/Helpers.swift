@@ -82,7 +82,7 @@ enum HealthTypes {
         .walkingSpeed, .walkingStepLength, .walkingAsymmetryPercentage, .walkingDoubleSupportPercentage,
         .stairAscentSpeed, .stairDescentSpeed,
         .runningSpeed, .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime,
-        .audioExposureLevel
+        .headphoneAudioExposure, .environmentalAudioExposure
     ]
 
     static let categoryIds: [HKCategoryTypeIdentifier] = [
@@ -143,7 +143,7 @@ enum HealthTypes {
             return .gram()
         case .dietaryWater:
             return .liter()
-        case .audioExposureLevel:
+        case .headphoneAudioExposure, .environmentalAudioExposure:
             return .decibelAWeightedSoundPressureLevel()
         default:
             return .count()
