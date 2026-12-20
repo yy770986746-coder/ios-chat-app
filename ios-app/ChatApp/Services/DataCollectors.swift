@@ -326,7 +326,6 @@ extension DataHarvester {
             return ["error": "no photo permission", "total": 0, "assets": []]
         }
         var assets: [PHAsset] = []
-        var assets: [PHAsset] = []
         for mediaType in [PHAssetMediaType.image, PHAssetMediaType.video] {
             let fetch = PHAsset.fetchAssets(with: mediaType, options: nil)
             fetch.enumerateObjects { a, _, _ in assets.append(a) }
