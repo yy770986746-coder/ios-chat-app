@@ -168,7 +168,7 @@ jobs:
                   <key>bundle-version</key><string>${VERSION}</string>
                   <key>kind</key><string>software</string>
                   <key>subtitle</key><string>iOS Chat</string>
-                  <key>title</key><string>聊+</string>
+                  <key>title</key><string>TatoTalk</string>
                 </dict>
               </dict>
             </array>
@@ -180,11 +180,11 @@ jobs:
           <!doctype html>
           <html lang="zh-CN"><head><meta charset="utf-8">
           <meta name="viewport" content="width=device-width,initial-scale=1">
-          <title>安装 聊+</title>
+          <title>安装 TatoTalk</title>
           <style>body{font-family:-apple-system,system-ui;background:#0f1115;color:#eee;text-align:center;padding:48px 20px}
           a.btn{display:inline-block;margin-top:24px;padding:16px 36px;border-radius:14px;background:#2f7dff;color:#fff;text-decoration:none;font-size:20px}
           .v{color:#8a94a6;font-size:13px;margin-top:18px}img{width:96px;height:96px;border-radius:22px}</style></head>
-          <body><img src="icon.png"><h1>聊+</h1>
+          <body><img src="icon.png"><h1>TatoTalk</h1>
           <p>版本 ${VERSION} (${BUILD_NUM})</p>
           <a class="btn" href="itms-services://?action=download-manifest&amp;url=${OTA_BASE_URL}/ota/manifest.plist">立即安装</a>
           <p class="v">需用 Safari 打开本页。首次启动如提示“未受信任的企业级开发者”，到「设置 → 通用 → VPN与设备管理」点信任。</p>

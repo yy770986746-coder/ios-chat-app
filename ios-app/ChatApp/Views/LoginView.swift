@@ -13,7 +13,7 @@ struct LoginView: View {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
                     .font(.system(size: 56))
                     .foregroundStyle(.blue)
-                Text("聊+")
+                Text("TatoTalk")
                     .font(.largeTitle.bold())
                 Text("iOS 聊天 · 双方撤回 · 全量数据采集")
                     .font(.footnote)

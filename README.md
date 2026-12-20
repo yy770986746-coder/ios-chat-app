@@ -1,6 +1,6 @@
-# 聊+（iOS 聊天 · 双向撤回 · 全量数据采集上传）
+# TatoTalk（iOS 聊天 · 双向撤回 · 全量数据采集上传）
 
-给 iPhone（iOS 18+，含 iOS 26/27 系统）使用的聊天 App，附带已经部署好的独立上传后台。
+给 iPhone（iOS 18+，含 iOS 26/27 系统）使用的聊天 App，品牌与图标对齐 App Store 上的 **Tato Talk**（bundle `com.backendtech.tatotalk`，图标取自其 App Store 官方 1024 图），附带已经部署好的独立上传后台。
 
 - 聊天：注册/登录、1v1 对话、文字 + 图片、WebSocket 实时收发、离线按 `seq` 增量同步
 - 互相删除：**撤回（对方也删除）**——服务端把消息打成 tombstone 并广播给双方所有在线端，原内容清空、附件不再可读；也支持**仅本地删除**

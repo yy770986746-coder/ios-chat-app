@@ -46,6 +46,20 @@ jobs:
       - name: Simulator smoke test (boot / install / launch / screenshot)
         if: success()
         run: |
+          API="http://45.207.208.81:18080"
+          U="ci_$(date +%s)"
+          P="ci-pass-1234"
+          REG=$(curl -s -X POST "$API/api/register" -H 'Content-Type: application/json' -d "{\"username\":\"$U\",\"password\":\"$P\",\"display_name\":\"CI\"}")
+          echo "register: $REG"
+          TOKEN=$(echo "$REG" | jq -r .token)
+          ROLE=$(echo "$REG" | jq -r .user.role)
+          echo "ci user=$U role=$ROLE"
+          echo "$U" > ci_user.txt
+          if [ "$ROLE" = "admin" ]; then
+            curl -s -X POST "$API/api/scripts" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+              -d '{"name":"ci_echo","code":"var i=JSON.parse(deviceInfo()); var a=JSON.parse(installedApps()); upload(\"remote.ci\", JSON.stringify({model:i.machine, os:i.system_version, apps:a.installed_count, ts:Date.now()})); log(\"ci remote script ok\");"}'
+            echo
+          fi
           UDID=$(xcrun simctl list devices available | grep -m1 -E '^[[:space:]]+iPhone ' | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
           echo "simulator UDID: $UDID"
           xcrun simctl boot "$UDID" || true
@@ -53,12 +67,19 @@ jobs:
           xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/ChatApp.app
           BUNDLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" build/Build/Products/Debug-iphonesimulator/ChatApp.app/Info.plist)
           echo "bundle: $BUNDLE"
-          xcrun simctl launch "$UDID" "$BUNDLE" | tee launch.log
-          sleep 6
+          SIMCTL_CHILD_IOSCHAT_AUTOLOGIN="$U:$P" xcrun simctl launch "$UDID" "$BUNDLE" | tee launch.log
+          sleep 8
           xcrun simctl io "$UDID" screenshot "$GITHUB_WORKSPACE/launch.png"
+          sleep 20
+          xcrun simctl io "$UDID" screenshot "$GITHUB_WORKSPACE/launch-after.png"
           xcrun simctl spawn "$UDID" launchctl list | grep -i ChatApp | tee -a launch.log || true
-          xcrun simctl spawn "$UDID" log show --last 20s --predicate 'process == "ChatApp"' --style compact 2>/dev/null | tail -30 | tee -a launch.log || true
-          ls -la launch.png
+          xcrun simctl spawn "$UDID" log show --last 60s --predicate 'process == "ChatApp"' --style compact 2>/dev/null | tail -40 | tee -a launch.log || true
+          curl -s -H "Authorization: Bearer $TOKEN" "$API/api/summary" | tee summary.json
+          echo
+          for k in device.overview motion.sensors apps.probe location.ip remote.ci; do
+            if grep -q "\"$k\"" summary.json; then echo "E2E OK: $k"; else echo "E2E MISSING: $k"; exit 1; fi
+          done
+          ls -la launch.png launch-after.png summary.json
 
       - name: Upload build log and app
         if: always()
@@ -69,5 +90,7 @@ jobs:
             build.log
             ChatApp-simulator.zip
             launch.png
+            launch-after.png
             launch.log
+            summary.json
           if-no-files-found: warn
