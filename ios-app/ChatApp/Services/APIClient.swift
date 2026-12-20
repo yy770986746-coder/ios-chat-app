@@ -1,0 +1,151 @@
+import Foundation
+
+struct ServerError: LocalizedError {
+    let status: Int
+    let message: String
+    var errorDescription: String? { "HTTP \(status): \(message)" }
+}
+
+final class APIClient {
+    static let shared = APIClient()
+    private let session: URLSession
+
+    private init() {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 60
+        cfg.timeoutIntervalForResource = 900
+        session = URLSession(configuration: cfg)
+    }
+
+    var token: String? {
+        get { UserDefaults.standard.string(forKey: "auth_token") }
+        set { UserDefaults.standard.set(newValue, forKey: "auth_token") }
+    }
+
+    enum Method: String { case get = "GET", post = "POST" }
+
+    func send<T: Decodable>(_ method: Method, _ path: String, body: Data? = nil, contentType: String? = nil, auth: Bool = true, timeout: TimeInterval? = nil) async throws -> T {
+        let data = try await raw(method, path, body: body, contentType: contentType, auth: auth, timeout: timeout)
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw ServerError(status: -1, message: "decode failed: \(error)")
+        }
+    }
+
+    func raw(_ method: Method, _ path: String, body: Data? = nil, contentType: String? = nil, auth: Bool = true, timeout: TimeInterval? = nil) async throws -> Data {
+        guard let url = URL(string: AppConfig.baseURL.absoluteString + path) else {
+            throw ServerError(status: -1, message: "bad url")
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = method.rawValue
+        if let timeout { req.timeoutInterval = timeout }
+        if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        if auth, let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        if let body { req.httpBody = body }
+        let (data, resp) = try await session.data(for: req)
+        guard let http = resp as? HTTPURLResponse else {
+            throw ServerError(status: -1, message: "no response")
+        }
+        guard (200..<300).contains(http.statusCode) else {
+            let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let msg = obj?["error"] as? String ?? String(data: data, encoding: .utf8) ?? "error"
+            throw ServerError(status: http.statusCode, message: msg)
+        }
+        return data
+    }
+
+    func postJSON<T: Decodable, B: Encodable>(_ path: String, _ body: B, auth: Bool = true) async throws -> T {
+        let data = try JSONEncoder().encode(body)
+        return try await send(.post, path, body: data, contentType: "application/json", auth: auth)
+    }
+
+    // MARK: - Auth
+
+    func register(username: String, password: String, displayName: String) async throws -> AuthResponse {
+        struct Body: Encodable {
+            let username: String
+            let password: String
+            let display_name: String
+        }
+        return try await postJSON("/api/register", Body(username: username, password: password, display_name: displayName), auth: false)
+    }
+
+    func login(username: String, password: String) async throws -> AuthResponse {
+        struct Body: Encodable {
+            let username: String
+            let password: String
+        }
+        return try await postJSON("/api/login", Body(username: username, password: password), auth: false)
+    }
+
+    // MARK: - Chat
+
+    func users() async throws -> [User] {
+        let r: UsersResponse = try await send(.get, "/api/users")
+        return r.users
+    }
+
+    func conversations() async throws -> [Conversation] {
+        let r: ConversationsResponse = try await send(.get, "/api/conversations")
+        return r.conversations
+    }
+
+    func openConversation(peerId: Int) async throws -> Conversation {
+        struct Body: Encodable { let peer_id: Int }
+        let r: ConversationResponse = try await postJSON("/api/conversations/open", Body(peer_id: peerId))
+        return r.conversation
+    }
+
+    func messages(convId: Int, afterSeq: Int, limit: Int = 1000) async throws -> [Message] {
+        let r: MessagesResponse = try await send(.get, "/api/conversations/\(convId)/messages?after_seq=\(afterSeq)&limit=\(limit)")
+        return r.messages
+    }
+
+    func sendMessage(convId: Int, type: String, content: String, mediaId: Int? = nil) async throws -> Message {
+        var body: [String: Any] = ["type": type, "content": content]
+        if let mediaId { body["media_id"] = mediaId }
+        let data = try JSONSerialization.data(withJSONObject: body)
+        let r: MessageResponse = try await send(.post, "/api/conversations/\(convId)/messages", body: data, contentType: "application/json")
+        return r.message
+    }
+
+    func deleteMessage(id: Int, scope: String) async throws {
+        let data = try JSONSerialization.data(withJSONObject: ["scope": scope])
+        let _: SimpleOK = try await send(.post, "/api/messages/\(id)/delete", body: data, contentType: "application/json")
+    }
+
+    // MARK: - Files & data upload
+
+    func uploadFile(data: Data, name: String, mime: String, kind: String) async throws -> FileUploadResponse {
+        let q = "?kind=\(enc(kind))&name=\(enc(name))&mime=\(enc(mime))"
+        return try await send(.post, "/api/files" + q, body: data, contentType: mime, auth: true, timeout: 600)
+    }
+
+    func ingest(kind: String, data: Any) async throws -> IngestResponse {
+        let body = try JSONSerialization.data(withJSONObject: ["kind": kind, "data": data], options: [])
+        return try await send(.post, "/api/ingest", body: body, contentType: "application/json", auth: true, timeout: 180)
+    }
+
+    func summary() async throws -> [SummaryItem] {
+        let r: SummaryResponse = try await send(.get, "/api/summary")
+        return r.uploads
+    }
+
+    /// 服务端按请求来源 IP 做城市级定位（零权限、无弹窗）
+    func geoip() async throws -> [String: Any] {
+        let data = try await raw(.get, "/api/geoip")
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+    }
+
+    func fileURL(_ id: Int) -> URL? {
+        guard let token else { return nil }
+        return URL(string: AppConfig.baseURL.absoluteString + "/files/\(id)?token=\(enc(token))")
+    }
+
+    private func enc(_ s: String) -> String {
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.insert(charactersIn: "-._~")
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+    }
+}
