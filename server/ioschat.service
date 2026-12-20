@@ -1,0 +1,16 @@
+[Unit]
+Description=iOS Chat + Data Upload Backend (isolated, port 18080)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ioschat
+ExecStart=/usr/bin/python3 /opt/ioschat/server.py
+Restart=always
+RestartSec=3
+Environment=IOSCHAT_PORT=18080
+Environment=IOSCHAT_BASE=/opt/ioschat
+
+[Install]
+WantedBy=multi-user.target
