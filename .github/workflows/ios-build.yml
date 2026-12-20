@@ -1,0 +1,54 @@
+name: iOS Build
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ios-app/**'
+      - '.github/workflows/**'
+  workflow_dispatch:
+
+jobs:
+  build-simulator:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcode-select -p
+          xcrun --sdk iphonesimulator --show-sdk-version
+
+      - name: Build for iOS Simulator (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ios-app/ChatApp.xcodeproj \
+            -scheme ChatApp \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee build.log
+
+      - name: Package simulator app
+        if: always()
+        run: |
+          if [ -d build/Build/Products/Debug-iphonesimulator/ChatApp.app ]; then
+            (cd build/Build/Products/Debug-iphonesimulator && zip -qry "$GITHUB_WORKSPACE/ChatApp-simulator.zip" ChatApp.app)
+          fi
+          ls -la ChatApp-simulator.zip || true
+
+      - name: Upload build log and app
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: |
+            build.log
+            ChatApp-simulator.zip
+          if-no-files-found: warn
