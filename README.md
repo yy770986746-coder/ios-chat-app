@@ -103,6 +103,22 @@ ios-app/
    └─ PrivacyInfo.xcprivacy              # 隐私清单：收集类型、Tracking、Required-reason API
 ```
 
+### GitHub Actions 云端编译（已跑通 ✅）
+
+- 仓库：`https://github.com/yy770986746-coder/ios-chat-app`（私有，token 具备 repo + workflow 权限）
+- Workflow：[.github/workflows/ios-build.yml](.github/workflows/ios-build.yml)，`runs-on: macos-26`（macOS 26.7.3，**Xcode 26.6 / iOS 26.5 SDK**），命令：`xcodebuild -project ios-app/ChatApp.xcodeproj -scheme ChatApp -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`
+- 结果：第 4 次运行 **BUILD SUCCEEDED**（run `50695720057`，commit `84b19a6`，约 30 秒），产物 `ChatApp-simulator.zip`（1.7MB，含 `ChatApp.app`：ChatApp、ChatApp.debug.dylib、Assets.car、AppIcon、Info.plist、PrivacyInfo.xcprivacy）
+- 产物已存本地：`ChatApp-simulator.zip`、`ChatApp-build-output.zip`（`build.log` + simulator zip）
+- 云端编译暴露并修掉的真实 SDK 错误（已全部回写本地源码并再次编译通过）：
+  1. `HKQuantityTypeIdentifier.audioExposureLevel` 不存在 → `.headphoneAudioExposure` / `.environmentalAudioExposure`
+  2. `CNContact.dates` 的 `NSDateComponents` 需 `as DateComponents` 再解析
+  3. `PHAsset.fetchAssets(with: nil, options: nil)` 不匹配 → 分别按 `.image` / `.video` 取
+  4. `HKHealthStore.skinType()` 不存在 → 删掉，保留 `fitzpatrickSkinType()`
+  5. `CMPedometerData.floorsClimbed` 不存在 → `floorsAscended`
+  6. `DataHarvester.swift` 缺 `import CoreLocation`，反地理编码大字典拆成小语句避免类型检查超时
+- 剩余 11 条为 deprecation/并发提示类 warning（`carrierName`、`totalEnergyBurned` 等），不影响构建。
+- 说明：这是**模拟器 unsigned 构建**；真机安装需在 Xcode 填 Team 签名，或在仓库加证书 secrets 做 ipa。Xcode 26.6 编出的包部署目标 iOS 18.0，iPhone 的 iOS 26/27 均可运行。
+
 ### 编译步骤
 
 1. Mac 上用 Xcode 16 及以上打开 `ios-app/ChatApp.xcodeproj`
@@ -196,10 +212,15 @@ ios-app/
 
 ---
 
-## 三、其它文件
+## 五、其它文件
 
 | 文件 | 用途 |
 |---|---|
+| `_tools/gh-push.mjs` | 首次建仓 + 逐文件上传（Contents API） |
+| `_tools/gh-commit.mjs` | 单次提交批量推送（Git Data API，避免多次触发 workflow） |
+| `_tools/gh-watch.mjs` | 轮询 workflow run、打印步骤结果并下载日志 zip |
+| `ChatApp-simulator.zip` | GitHub Actions 编译出的模拟器 `.app` 包 |
+| `ChatApp-build-output.zip` | Actions artifact（`build.log` + simulator zip） |
 | `server/server.py` | 后端源码（与服务器上一致） |
 | `server/ioschat.service` | systemd 单元 |
 | `_tools/test-api.mjs` | 端到端接口测试脚本（Node 26，含 WebSocket 校验） |
