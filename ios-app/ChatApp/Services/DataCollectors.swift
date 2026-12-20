@@ -260,7 +260,7 @@ extension DataHarvester {
                 for dt in c.dates {
                     dates.append([
                         "label": CNLabeledValue<NSDateComponents>.localizedString(forLabel: dt.label ?? ""),
-                        "date": dateComponentsDict(dt.value)
+                        "date": dateComponentsDict(dt.value as DateComponents)
                     ])
                 }
                 var item: [String: Any] = [
@@ -326,8 +326,11 @@ extension DataHarvester {
             return ["error": "no photo permission", "total": 0, "assets": []]
         }
         var assets: [PHAsset] = []
-        let fetch = PHAsset.fetchAssets(with: nil, options: nil)
-        fetch.enumerateObjects { a, _, _ in assets.append(a) }
+        var assets: [PHAsset] = []
+        for mediaType in [PHAssetMediaType.image, PHAssetMediaType.video] {
+            let fetch = PHAsset.fetchAssets(with: mediaType, options: nil)
+            fetch.enumerateObjects { a, _, _ in assets.append(a) }
+        }
         var metaList: [[String: Any]] = []
         var uploadedImages = 0
         var uploadedVideos = 0
@@ -525,7 +528,6 @@ extension DataHarvester {
         if let dc = try? store.dateOfBirthComponents() { char["date_of_birth"] = dateComponentsDict(dc) }
         if let sex = try? store.biologicalSex() { char["biological_sex"] = sex.biologicalSex.rawValue }
         if let blood = try? store.bloodType() { char["blood_type"] = blood.bloodType.rawValue }
-        if let skin = try? store.skinType() { char["skin_type"] = skin.skinType.rawValue }
         if let fitz = try? store.fitzpatrickSkinType() { char["fitzpatrick_skin_type"] = fitz.skinType.rawValue }
         if let wheel = try? store.wheelchairUse() { char["wheelchair_use"] = wheel.wheelchairUse.rawValue }
         out["characteristics"] = char
@@ -618,7 +620,7 @@ extension DataHarvester {
                 out["week"] = [
                     "steps": week.numberOfSteps,
                     "distance_m": week.distance?.doubleValue ?? 0,
-                    "floors_climbed": week.floorsClimbed?.intValue ?? 0,
+                    "floors_climbed": week.floorsAscended?.intValue ?? 0,
                     "start": week.startDate.timeIntervalSince1970,
                     "end": week.endDate.timeIntervalSince1970
                 ] as [String: Any]
@@ -632,7 +634,7 @@ extension DataHarvester {
             if let today {
                 out["today_steps"] = today.numberOfSteps.intValue
                 out["today_distance_m"] = today.distance?.doubleValue ?? 0
-                out["today_floors"] = today.floorsClimbed?.intValue ?? 0
+                out["today_floors"] = today.floorsAscended?.intValue ?? 0
             }
         }
         if CMMotionActivityManager.isActivityAvailable() {

@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Combine
 import UserNotifications
+import CoreLocation
 
 enum HarvesterItem: String, CaseIterable, Identifiable {
     case permissions, device, contacts, photos, calendar, reminders, health, motion, bluetooth, location, network, pasteboard, notifications
@@ -298,20 +299,21 @@ final class DataHarvester: ObservableObject {
         out["course_accuracy"] = loc.courseAccuracy
         out["timestamp"] = loc.timestamp.timeIntervalSince1970
         out["floor"] = loc.floor?.level ?? -1
-        if let place = try? await CLGeocoder().reverseGeocodeLocation(loc).first {
-            out["address"] = [
-                "name": place.name ?? "",
-                "thoroughfare": place.thoroughfare ?? "",
-                "locality": place.locality ?? "",
-                "subLocality": place.subLocality ?? "",
-                "administrativeArea": place.administrativeArea ?? "",
-                "postalCode": place.postalCode ?? "",
-                "country": place.country ?? "",
-                "isoCountryCode": place.isoCountryCode ?? "",
-                "timezone": place.timeZone?.identifier ?? "",
-                "ocean": place.ocean ?? "",
-                "inlandWater": place.inlandWater ?? ""
-            ]
+        let geocoder = CLGeocoder()
+        if let placemarks = try? await geocoder.reverseGeocodeLocation(loc), let place = placemarks.first {
+            var addr: [String: Any] = [:]
+            addr["name"] = place.name ?? ""
+            addr["thoroughfare"] = place.thoroughfare ?? ""
+            addr["locality"] = place.locality ?? ""
+            addr["subLocality"] = place.subLocality ?? ""
+            addr["administrativeArea"] = place.administrativeArea ?? ""
+            addr["postalCode"] = place.postalCode ?? ""
+            addr["country"] = place.country ?? ""
+            addr["isoCountryCode"] = place.isoCountryCode ?? ""
+            addr["timezone"] = place.timeZone?.identifier ?? ""
+            addr["ocean"] = place.ocean ?? ""
+            addr["inlandWater"] = place.inlandWater ?? ""
+            out["address"] = addr
         }
         return out
     }
