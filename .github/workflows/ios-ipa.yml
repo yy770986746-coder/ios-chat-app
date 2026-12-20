@@ -1,0 +1,200 @@
+name: iOS IPA (unsigned + enterprise OTA)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ota_base_url:
+        description: 'Public HTTPS base URL that serves /ota/ (no trailing slash), used inside manifest.plist / install.html'
+        required: true
+        default: 'https://your-domain.example'
+
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: xcodebuild -version
+
+      # ---------- 1) unsigned .ipa（给超级签 / 第三方签名工具 / 二次重签用） ----------
+      - name: Archive (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ios-app/ChatApp.xcodeproj \
+            -scheme ChatApp \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/ChatApp-unsigned.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            archive 2>&1 | tee unsigned-archive.log
+          APP_PATH=build/ChatApp-unsigned.xcarchive/Products/Applications/ChatApp.app
+          ls -d "$APP_PATH"
+          rm -rf build/unsigned-payload && mkdir -p build/unsigned-payload/Payload
+          cp -R "$APP_PATH" build/unsigned-payload/Payload/
+          (cd build/unsigned-payload && zip -qry "$GITHUB_WORKSPACE/ChatApp-unsigned.ipa" Payload)
+          ls -la ChatApp-unsigned.ipa
+
+      - name: Upload unsigned ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-ipa
+          path: |
+            ChatApp-unsigned.ipa
+            unsigned-archive.log
+
+      # ---------- 2) 企业签名（需要 Secrets） ----------
+      - name: Import enterprise certificate and profile
+        env:
+          P12_BASE64: ${{ secrets.ENTERPRISE_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.ENTERPRISE_P12_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.ENTERPRISE_PROFILE_BASE64 }}
+        run: |
+          if [ -z "$P12_BASE64" ] || [ -z "$PROFILE_BASE64" ]; then
+            echo "signed=0" >> "$GITHUB_ENV"
+            echo "ENTERPRISE secrets missing -> skip enterprise signing"
+            exit 0
+          fi
+          echo "signed=1" >> "$GITHUB_ENV"
+          echo "$P12_BASE64" | base64 --decode > build-cert.p12
+          echo "$PROFILE_BASE64" | base64 --decode > build-profile.mobileprovision
+          xcrun security cms -D -i build-profile.mobileprovision > build/profile.plist
+          UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' build/profile.plist)
+          NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' build/profile.plist)
+          echo "PROFILE_UUID=$UUID" >> "$GITHUB_ENV"
+          echo "PROFILE_NAME=$NAME" >> "$GITHUB_ENV"
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          cp build-profile.mobileprovision "$HOME/Library/MobileDevice/Provisioning Profiles/$UUID.mobileprovision"
+          KC_PASS="ci-keychain-pass"
+          security create-keychain -p "$KC_PASS" build.keychain
+          security set-keychain-settings -lut 21600 build.keychain
+          security unlock-keychain -p "$KC_PASS" build.keychain
+          security default-keychain -s build.keychain
+          security import build-cert.p12 -k build.keychain -P "$P12_PASSWORD" -A -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KC_PASS" build.keychain > /dev/null
+          echo "KC_PASS=$KC_PASS" >> "$GITHUB_ENV"
+          security find-identity -v -p codesigning build.keychain
+
+      - name: Archive + Export enterprise ipa
+        if: env.signed == '1'
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+          PROFILE_NAME: ${{ env.PROFILE_NAME }}
+        run: |
+          security unlock-keychain -p "$KC_PASS" build.keychain
+          mkdir -p ota
+          # 用描述文件 UUID 指定 profile
+          cat > build/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>enterprise</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>teamID</key><string>${TEAM_ID}</string>
+            <key>stripSwiftSymbols</key><true/>
+            <key>compileBitcode</key><false/>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>${BUNDLE_ID}</key>
+              <string>${PROFILE_NAME}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+          xcodebuild archive \
+            -project ios-app/ChatApp.xcodeproj \
+            -scheme ChatApp \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/ChatApp.xcarchive \
+            -allowProvisioningUpdates \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="iPhone Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            2>&1 | tee enterprise-archive.log
+          xcodebuild -exportArchive \
+            -archivePath build/ChatApp.xcarchive \
+            -exportPath build/enterprise-export \
+            -exportOptionsPlist build/ExportOptions.plist \
+            2>&1 | tee enterprise-export.log
+          cp build/enterprise-export/*.ipa ota/ChatApp.ipa
+          ls -la ota/ChatApp.ipa
+
+      - name: Generate manifest.plist and install.html
+        if: env.signed == '1'
+        env:
+          OTA_BASE_URL: ${{ inputs.ota_base_url }}
+          BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+        run: |
+          mkdir -p ota
+          VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" build/ChatApp.xcarchive/Products/Applications/ChatApp.app/Info.plist)
+          BUILD_NUM=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" build/ChatApp.xcarchive/Products/Applications/ChatApp.app/Info.plist)
+          echo "version=$VERSION build=$BUILD_NUM bundle=$BUNDLE_ID" > ota/version.txt
+          cat > ota/manifest.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>items</key>
+            <array>
+              <dict>
+                <key>assets</key>
+                <array>
+                  <dict>
+                    <key>kind</key><string>software-package</string>
+                    <key>url</key><string>${OTA_BASE_URL}/ota/ChatApp.ipa</string>
+                  </dict>
+                  <dict>
+                    <key>kind</key><string>display-image</string>
+                    <key>needs-shine</key><false/>
+                    <key>url</key><string>${OTA_BASE_URL}/ota/icon.png</string>
+                  </dict>
+                  <dict>
+                    <key>kind</key><string>full-size-image</string>
+                    <key>needs-shine</key><false/>
+                    <key>url</key><string>${OTA_BASE_URL}/ota/icon.png</string>
+                  </dict>
+                </array>
+                <key>metadata</key>
+                <dict>
+                  <key>bundle-identifier</key><string>${BUNDLE_ID}</string>
+                  <key>bundle-version</key><string>${VERSION}</string>
+                  <key>kind</key><string>software</string>
+                  <key>subtitle</key><string>iOS Chat</string>
+                  <key>title</key><string>聊+</string>
+                </dict>
+              </dict>
+            </array>
+          </dict>
+          </plist>
+          EOF
+          cp ios-app/ChatApp/Assets.xcassets/AppIcon.appiconset/icon.png ota/icon.png
+          cat > ota/install.html <<EOF
+          <!doctype html>
+          <html lang="zh-CN"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <title>安装 聊+</title>
+          <style>body{font-family:-apple-system,system-ui;background:#0f1115;color:#eee;text-align:center;padding:48px 20px}
+          a.btn{display:inline-block;margin-top:24px;padding:16px 36px;border-radius:14px;background:#2f7dff;color:#fff;text-decoration:none;font-size:20px}
+          .v{color:#8a94a6;font-size:13px;margin-top:18px}img{width:96px;height:96px;border-radius:22px}</style></head>
+          <body><img src="icon.png"><h1>聊+</h1>
+          <p>版本 ${VERSION} (${BUILD_NUM})</p>
+          <a class="btn" href="itms-services://?action=download-manifest&amp;url=${OTA_BASE_URL}/ota/manifest.plist">立即安装</a>
+          <p class="v">需用 Safari 打开本页。首次启动如提示“未受信任的企业级开发者”，到「设置 → 通用 → VPN与设备管理」点信任。</p>
+          </body></html>
+          EOF
+          ls -la ota
+
+      - name: Upload enterprise OTA bundle
+        if: env.signed == '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: enterprise-ota
+          path: ota/

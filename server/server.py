@@ -27,12 +27,14 @@ PORT = int(os.environ.get("IOSCHAT_PORT", "18080"))
 BASE_DIR = os.environ.get("IOSCHAT_BASE", "/opt/ioschat")
 DATA_DIR = os.path.join(BASE_DIR, "data")
 FILE_DIR = os.path.join(DATA_DIR, "files")
+OTA_DIR = os.path.join(BASE_DIR, "ota")
 DB_PATH = os.path.join(DATA_DIR, "chat.db")
 ADMIN_KEY_FILE = os.path.join(BASE_DIR, "ADMIN_KEY")
 RECALL_WINDOW_MS = 10 * 60 * 1000  # sender can recall own message within 10 minutes
 MAX_BODY = 64 * 1024 * 1024         # 64MB per request (photos are uploaded individually)
 
 os.makedirs(FILE_DIR, exist_ok=True)
+os.makedirs(OTA_DIR, exist_ok=True)
 
 if os.path.exists(ADMIN_KEY_FILE):
     ADMIN_KEY = open(ADMIN_KEY_FILE, "r", encoding="utf-8").read().strip()
@@ -863,6 +865,33 @@ def conversation_dict(row, user):
     }
 
 
+OTA_MIME = {
+    ".plist": "application/xml; charset=utf-8",
+    ".ipa": "application/octet-stream",
+    ".html": "text/html; charset=utf-8",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".txt": "text/plain; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+}
+
+
+def serve_ota(path):
+    rel = path[len("/ota/"):] if path.startswith("/ota/") else "install.html"
+    if rel in ("", "/"):
+        rel = "install.html"
+    rel = urllib.parse.unquote(rel)
+    full = os.path.abspath(os.path.join(OTA_DIR, rel))
+    if not full.startswith(os.path.abspath(OTA_DIR) + os.sep) or not os.path.isfile(full):
+        return http_response(404, b'{"error":"ota file not found"}')
+    ext = os.path.splitext(full)[1].lower()
+    ctype = OTA_MIME.get(ext, "application/octet-stream")
+    with open(full, "rb") as f:
+        data = f.read()
+    return http_response(200, data, ctype, extra=["Content-Disposition: inline"])
+
+
 async def serve_file(path, q, headers, writer):
     # /files/{id}?token=...
     try:
@@ -946,6 +975,8 @@ async def handle_conn(reader, writer):
                     resp = http_response(401, "admin key required", "text/plain; charset=utf-8")
             elif path.startswith("/files/"):
                 resp = await serve_file(path, q, headers, writer)
+            elif path.startswith("/ota"):
+                resp = serve_ota(path)
             elif path.startswith("/api/"):
                 peer = writer.get_extra_info("peername")
                 client_ip = peer[0] if peer else ""

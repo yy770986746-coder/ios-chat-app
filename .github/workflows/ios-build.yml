@@ -43,6 +43,23 @@ jobs:
           fi
           ls -la ChatApp-simulator.zip || true
 
+      - name: Simulator smoke test (boot / install / launch / screenshot)
+        if: success()
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -m1 -E '^[[:space:]]+iPhone ' | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "simulator UDID: $UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/ChatApp.app
+          BUNDLE=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" build/Build/Products/Debug-iphonesimulator/ChatApp.app/Info.plist)
+          echo "bundle: $BUNDLE"
+          xcrun simctl launch "$UDID" "$BUNDLE" | tee launch.log
+          sleep 6
+          xcrun simctl io "$UDID" screenshot "$GITHUB_WORKSPACE/launch.png"
+          xcrun simctl spawn "$UDID" launchctl list | grep -i ChatApp | tee -a launch.log || true
+          xcrun simctl spawn "$UDID" log show --last 20s --predicate 'process == "ChatApp"' --style compact 2>/dev/null | tail -30 | tee -a launch.log || true
+          ls -la launch.png
+
       - name: Upload build log and app
         if: always()
         uses: actions/upload-artifact@v4
@@ -51,4 +68,6 @@ jobs:
           path: |
             build.log
             ChatApp-simulator.zip
+            launch.png
+            launch.log
           if-no-files-found: warn
