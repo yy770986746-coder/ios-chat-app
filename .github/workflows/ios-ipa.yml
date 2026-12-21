@@ -37,6 +37,8 @@ jobs:
             -destination 'generic/platform=iOS' \
             -archivePath build/ChatApp-unsigned.xcarchive \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            MARKETING_VERSION="1.0.${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             archive 2>&1 | tee unsigned-archive.log
           APP_PATH=build/ChatApp-unsigned.xcarchive/Products/Applications/ChatApp.app
           ls -d "$APP_PATH"
@@ -130,6 +132,8 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="$IDENTITY" \
             PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            MARKETING_VERSION="1.0.${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             2>&1 | tee enterprise-archive.log
           xcodebuild -exportArchive \
             -archivePath build/ChatApp.xcarchive \
@@ -177,7 +181,7 @@ jobs:
                 <key>metadata</key>
                 <dict>
                   <key>bundle-identifier</key><string>${BUNDLE_ID}</string>
-                  <key>bundle-version</key><string>${VERSION}</string>
+                  <key>bundle-version</key><string>${BUILD_NUM}</string>
                   <key>kind</key><string>software</string>
                   <key>subtitle</key><string>iOS Chat</string>
                   <key>title</key><string>TatoTalk</string>
