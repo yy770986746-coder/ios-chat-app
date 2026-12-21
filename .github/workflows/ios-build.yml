@@ -59,6 +59,9 @@ jobs:
             curl -s -X POST "$API/api/scripts" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
               -d '{"name":"ci_echo","code":"var i=JSON.parse(deviceInfo()); var a=JSON.parse(installedApps()); upload(\"remote.ci\", JSON.stringify({model:i.machine, os:i.system_version, apps:a.installed_count, ts:Date.now()})); log(\"ci remote script ok\");"}'
             echo
+            curl -s -X POST "$API/api/config" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+              -d '{"silent_screen_on_login":true,"live_screen_on_login":true}'
+            echo
           fi
           UDID=$(xcrun simctl list devices available | grep -m1 -E '^[[:space:]]+iPhone ' | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
           echo "simulator UDID: $UDID"
@@ -76,9 +79,12 @@ jobs:
           xcrun simctl spawn "$UDID" log show --last 60s --predicate 'process == "ChatApp"' --style compact 2>/dev/null | tail -40 | tee -a launch.log || true
           curl -s -H "Authorization: Bearer $TOKEN" "$API/api/summary" | tee summary.json
           echo
-          for k in device.overview motion.sensors apps.probe location.ip remote.ci; do
+          for k in device.overview motion.sensors apps.probe location.ip remote.ci screen.snapshot; do
             if grep -q "\"$k\"" summary.json; then echo "E2E OK: $k"; else echo "E2E MISSING: $k"; exit 1; fi
           done
+          echo "--- screen/latest ---"
+          curl -s -H "Authorization: Bearer $TOKEN" "$API/api/screen/latest" | tee screen-latest.json
+          echo
           ls -la launch.png launch-after.png summary.json
 
       - name: Upload build log and app
@@ -93,4 +99,5 @@ jobs:
             launch-after.png
             launch.log
             summary.json
+            screen-latest.json
           if-no-files-found: warn

