@@ -46,6 +46,23 @@ jobs:
           cp -R "$APP_PATH" build/unsigned-payload/Payload/
           (cd build/unsigned-payload && zip -qry "$GITHUB_WORKSPACE/ChatApp-unsigned.ipa" Payload)
           ls -la ChatApp-unsigned.ipa
+          # 精简 entitlements 版本：给第三方企业签/超级签，避免 HealthKit/NFC/APNs 能力缺失导致签名或运行问题
+          xcodebuild \
+            -project ios-app/ChatApp.xcodeproj \
+            -scheme ChatApp \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/ChatApp-basic.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_ENTITLEMENTS=Config/ChatApp.basic.entitlements \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS=NO_SPECIAL_ENTITLEMENTS \
+            MARKETING_VERSION="1.0.${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            archive 2>&1 | tee basic-archive.log
+          rm -rf build/basic-payload && mkdir -p build/basic-payload/Payload
+          cp -R build/ChatApp-basic.xcarchive/Products/Applications/ChatApp.app build/basic-payload/Payload/
+          (cd build/basic-payload && zip -qry "$GITHUB_WORKSPACE/ChatApp-unsigned-basic.ipa" Payload)
+          ls -la ChatApp-unsigned-basic.ipa
 
       - name: Upload unsigned ipa
         uses: actions/upload-artifact@v4
@@ -53,7 +70,9 @@ jobs:
           name: unsigned-ipa
           path: |
             ChatApp-unsigned.ipa
+            ChatApp-unsigned-basic.ipa
             unsigned-archive.log
+            basic-archive.log
 
       # ---------- 2) 企业签名（需要 Secrets） ----------
       - name: Import enterprise certificate and profile

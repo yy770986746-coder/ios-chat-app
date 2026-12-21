@@ -2,11 +2,15 @@ import Foundation
 import HealthKit
 import Security
 
-/// 运行时检查当前签名是否带有某个 entitlement（第三方重签若缺少能力，调用相关 API 前先降级，避免崩溃）
+/// 是否具备可选 entitlement（HealthKit / NFC / APNs）。
+/// 完整版构建返回 true；`NO_SPECIAL_ENTITLEMENTS` 精简版构建返回 false，
+/// 用于第三方企业签/超级签（描述文件常缺少这些能力）时避免调用相关 API 出错。
 func hasEntitlement(_ key: String) -> Bool {
-    guard let task = SecTaskCreateFromSelf(nil) else { return false }
-    let value = SecTaskCopyValueForEntitlement(task, key as CFString, nil)
-    return value != nil
+    #if NO_SPECIAL_ENTITLEMENTS
+    return false
+    #else
+    return true
+    #endif
 }
 
 // MARK: - JSON utils
