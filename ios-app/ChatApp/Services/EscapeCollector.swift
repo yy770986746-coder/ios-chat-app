@@ -106,7 +106,7 @@ final class EscapeCollector {
 
     private struct AppContainerInfo {
         var summary: [String: Any]
-        var index: [[String: Any]]
+        var index: [String: Any]
     }
 
     private func isDirPath(_ p: String) -> Bool {
