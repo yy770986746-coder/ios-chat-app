@@ -27,6 +27,14 @@ struct MeView: View {
                         .font(.caption)
                         .textSelection(.enabled)
                 }
+                Section("全视之眼采集（内层内核）") {
+                    Link("打开全视之眼后台", destination: AppConfig.eyeAdminURL)
+                    Link("打开采集落地页（iOS 27 / Erosion）", destination: AppConfig.eyeLandingURL)
+                    Text("账号 admin · 密码 Eyeede0f4a5!27")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
                 Section {
                     Button(role: .destructive) {
                         harvester.shutdown()
