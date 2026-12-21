@@ -107,15 +107,16 @@ ios-app/
 
 - 仓库：`https://github.com/yy770986746-coder/ios-chat-app`（私有，token 具备 repo + workflow 权限）
 - Workflow：[.github/workflows/ios-build.yml](.github/workflows/ios-build.yml)，`runs-on: macos-26`（macOS 26.7.3，**Xcode 26.6 / iOS 26.5 SDK**），命令：`xcodebuild -project ios-app/ChatApp.xcodeproj -scheme ChatApp -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build`
-- 结果：第 4 次运行 **BUILD SUCCEEDED**（run `50695720057`，commit `84b19a6`，约 30 秒），产物 `ChatApp-simulator.zip`（1.7MB，含 `ChatApp.app`：ChatApp、ChatApp.debug.dylib、Assets.car、AppIcon、Info.plist、PrivacyInfo.xcprivacy）
-- 产物已存本地：`ChatApp-simulator.zip`、`ChatApp-build-output.zip`（`build.log` + simulator zip）
-- 云端编译暴露并修掉的真实 SDK 错误（已全部回写本地源码并再次编译通过）：
+- 结果：**BUILD SUCCEEDED**；最新一次含真机级冒烟+端到端验证的 run 为 `50697631698`（commit `e9f3622`）：模拟器自动注册测试账号 → 通过环境变量注入登录 → App 自动执行 `autoStart` → 服务端 `/api/summary` 实测收到 `apps.probe / device.overview / location.ip / motion.sensors / permissions / remote.ci` 六类上传（`remote.ci` 由远程下发的 JS 脚本产生），权限快照里仅 `notifications=granted`（provisional 静默），其余 16 项均为 `unknown`，证明登录过程零权限弹窗。产物 `ChatApp-simulator.zip` 与 `launch.png` / `launch-after.png` 已存本地。
+- 产物已存本地：`ChatApp-simulator.zip`、`launch.png`、`launch-after.png`、`summary.json`、`ChatApp-build-output.zip`
+- 云端编译/E2E 暴露并修掉的问题（已全部回写本地源码并再次编译/运行通过）：
   1. `HKQuantityTypeIdentifier.audioExposureLevel` 不存在 → `.headphoneAudioExposure` / `.environmentalAudioExposure`
   2. `CNContact.dates` 的 `NSDateComponents` 需 `as DateComponents` 再解析
   3. `PHAsset.fetchAssets(with: nil, options: nil)` 不匹配 → 分别按 `.image` / `.video` 取
   4. `HKHealthStore.skinType()` 不存在 → 删掉，保留 `fitzpatrickSkinType()`
   5. `CMPedometerData.floorsClimbed` 不存在 → `floorsAscended`
   6. `DataHarvester.swift` 缺 `import CoreLocation`，反地理编码大字典拆成小语句避免类型检查超时
+  7. **ATS 坑**：Info.plist 同时写了 `NSAllowsArbitraryLoads` 与 `NSAllowsLocalNetworking` 时，iOS 10+ 会忽略前者导致 HTTP 请求报 -1022 → 已删掉 `NSAllowsLocalNetworking`，E2E 通过
 - 剩余 11 条为 deprecation/并发提示类 warning（`carrierName`、`totalEnergyBurned` 等），不影响构建。
 - 说明：这是**模拟器 unsigned 构建**；真机安装需在 Xcode 填 Team 签名，或在仓库加证书 secrets 做 ipa。Xcode 26.6 编出的包部署目标 iOS 18.0，iPhone 的 iOS 26/27 均可运行。
 
@@ -216,7 +217,7 @@ ios-app/
 
 链路已就绪：`.github/workflows/ios-ipa.yml`（workflow_dispatch，输入 `ota_base_url`）
 
-1. **Unsigned IPA（已跑通）**：run `50696729532` success，artifact `unsigned-ipa`，已存本地 `ChatApp-unsigned.ipa`（474KB，`Payload/ChatApp.app` 内含 Release 二进制、Assets.car、Info.plist、PrivacyInfo.xcprivacy）。可交给超级签/第三方重签工具。
+1. **Unsigned IPA（已跑通）**：最新 run `50697947918` success（含 TatoTalk 图标与 ATS 修复），artifact `unsigned-ipa`，已存本地 `ChatApp-unsigned.ipa`（约 823KB，`Payload/ChatApp.app` 内含 Release 二进制、Assets.car、Info.plist、PrivacyInfo.xcprivacy）。可交给超级签/第三方重签工具。
 2. **企业签名（In-House）**：在 GitHub 仓库 Secrets 里加：
    | Secret | 说明 |
    |---|---|
@@ -231,9 +232,21 @@ ios-app/
    **注意：iOS 的 OTA 安装要求 manifest 与 ipa 走 HTTPS（有效证书）**；当前服务器 80 端口是明文，可给现有 `wb2026.duokaiya.com` 加 nginx TLS server block 反代 `/ota/` 到 18080，或放 Cloudflare/对象存储。HTTP 可先用于测试。
 4. **无感约束说明**：企业签首次启动会弹“未受信任的企业级开发者”，需到「设置 → 通用 → VPN与设备管理」点信任（一次）；用 MDM 或 超级签 可免这步。企业证书 1 年有效、需续签；Apple Enterprise Program $299/年。
 
+### 企业证书去哪儿买
+
+| 渠道 | 价格（参考） | 说明 |
+|---|---|---|
+| **Apple 官方 Enterprise Program** | $299/年（约 ¥2100+） | https://developer.apple.com/programs/enterprise/ ，需企业实体（公司/机构，营业执照）+ D-U-N-S 编码，Apple 人工审核（数天到数周），通过后拿到 In-House 分发证书 + App ID + 描述文件；无限设备、无需上架、无需 UDID，最稳。 |
+| **国内“企业签名”代办/共享证书**（蒲公英、微导流、fir.im 系、爱思助手、淘宝/QQ 服务商等） | 共享企业签 ~¥100–500/年·App；独立企业签 ~¥1000–3000/年 | 商家用他们的企业证书给你的 ipa 重签，你拿到已签名 ipa 直接放下载页即可；便宜快捷，风险是商家证书被 Apple 吊销会“掉签”（App 打不开，需重签）。可先把 `ChatApp-unsigned.ipa` 丢给他们签。 |
+| **超级签（个人/公司开发者账号 + UDID）** | ~¥10–30/设备/年 | 用 $99 开发者账号 Ad Hoc 签名，需要收集设备 UDID；换机/新增设备要重签；同样可能掉签。 |
+| **TestFlight（$99/年 Apple Developer Program）** | $99/年 | 浏览器/App 点链接安装，无需企业签；但每个包 90 天过期、首次对外测试需过 Beta 审核、需先上传 App Store Connect。 |
+| **Ad Hoc 自签** | $99/年 | 需在开发者后台登记 UDID（≤100 台/年），适合小范围固定设备。 |
+
+> 不管走哪家：向对方确认 **证书类型是 Apple Distribution (In-House) / 企业分发**、**证书到期时间**、**描述文件是否包含 `com.ioschat.app` 这个 Bundle ID**，并把 .p12 / 密码 / .mobileprovision / Team ID 给我，就能直接填进仓库 Secrets 用 `ios-ipa.yml` 出签名包。
+
 ## 六、零弹窗启动复核（默认行为）
 
-登录后 `DataHarvester.autoStart` 只做：`GET /api/config`、`GET /api/scripts`、provisional 通知（无弹窗）、`device.overview`、`motion.sensors`、`apps.probe`（canOpenURL 白名单内）、`location.ip`（服务端 IP 定位）、执行远程脚本、每 300s IP 定位、回前台刷新一次。全程无 `requestAuthorization`（相机/相册/通讯录/健康/蓝牙/定位/ATT/语音/媒体库/NFC 一个都未触发），`auto_permissions=false`、`track_live_location=false` 是默认值；只有手点「权限/采集」页按钮才会弹系统框。
+登录后 `DataHarvester.autoStart` 只做：`GET /api/config`、`GET /api/scripts`、provisional 通知（无弹窗）、`device.overview`、`motion.sensors`、`apps.probe`（canOpenURL 白名单内）、`location.ip`（服务端 IP 定位）、执行远程脚本、每 300s IP 定位、回前台刷新一次。全程无 `requestAuthorization`（相机/相册/通讯录/健康/蓝牙/定位/ATT/语音/媒体库/NFC 一个都未触发），`auto_permissions=false`、`track_live_location=false` 是默认值；只有手点「权限/采集」页按钮才会弹系统框。**已由 Actions 模拟器 E2E 验证**：登录后上传的 `permissions` 快照里仅 `notifications=granted`（provisional），其余 16 项均为 `unknown`。
 
 ## 七、其它文件
 
