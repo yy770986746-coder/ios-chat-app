@@ -483,7 +483,7 @@ async def read_http_request(reader, writer):
                 if length > MAX_BODY:
                     return (method, path, q, headers, None, False)
                 if length > 0:
-        body = await asyncio.wait_for(reader.readexactly(length), timeout=600)
+                    body = await asyncio.wait_for(reader.readexactly(length), timeout=600)
         return (method, path, q, headers, body, upgrade)
     except Exception:
         return None
