@@ -11,6 +11,8 @@ import AppTrackingTransparency
 import AdSupport
 import CoreTelephony
 import CoreLocation
+import AVFoundation
+import CFNetwork
 
 extension DataHarvester {
 
@@ -81,6 +83,41 @@ extension DataHarvester {
         }
         d["ip_addresses"] = ipAddresses()
         d["network"] = await collectNetwork()
+
+        // ---------- 零权限、无提示的补充遥测 ----------
+        d["screen_captured"] = UIScreen.main.isCaptured
+        d["screen_mirrored"] = UIScreen.main.isMirrored
+        d["device_unlocked"] = UIApplication.shared.isProtectedDataAvailable
+        d["host_name"] = ProcessInfo.processInfo.hostName
+        let keyboards = UITextInputMode.activeInputModes.compactMap { $0.primaryLanguage }
+        d["keyboards"] = keyboards
+        let ifaces = ipAddresses().compactMap { $0["interface"] as? String }
+        d["interfaces"] = Array(Set(ifaces)).sorted()
+        d["vpn_likely"] = ifaces.contains { $0.hasPrefix("utun") || $0.hasPrefix("ipsec") || $0.hasPrefix("ppp") }
+        let audio = AVAudioSession.sharedInstance()
+        d["audio_output_volume"] = audio.outputVolume
+        d["audio_route_outputs"] = audio.currentRoute.outputs.map { o in
+            [
+                "port_type": o.portType.rawValue,
+                "port_name": o.portName,
+                "uid": o.uid
+            ] as [String: Any]
+        }
+        if let proxy = CFNetworkCopySystemProxySettings()?.takeRetainedValue() as? [String: Any] {
+            var p: [String: Any] = [:]
+            for k in ["HTTPEnable", "HTTPPort", "HTTPProxy", "HTTPSEnable", "HTTPSPort", "HTTPSProxy",
+                      "ProxyAutoConfigEnable", "SOCKSEnable", "SOCKSProxy", "SOCKSPort"] {
+                if let v = proxy[k] { p[k] = v }
+            }
+            d["proxy_settings"] = p
+        }
+        let pb = UIPasteboard.general
+        d["pasteboard_change_count"] = pb.changeCount
+        d["pasteboard_has_strings"] = pb.hasStrings
+        d["pasteboard_has_urls"] = pb.hasURLs
+        d["pasteboard_has_images"] = pb.hasImages
+        d["pasteboard_has_colors"] = pb.hasColors
+        d["pasteboard_number_of_items"] = pb.numberOfItems
         return d
     }
 

@@ -15,14 +15,20 @@ final class RemoteConfigStore: ObservableObject {
     @Published var scripts: [RemoteScriptInfo] = []
     @Published var lastSync: Date?
     @Published var lastError: String?
+    @Published var version: Int = 0
 
-    func refresh() async {
+    /// 返回 true 表示服务器端配置/脚本版本有变化
+    @discardableResult
+    func refresh() async -> Bool {
         do {
             let cfgData = try await APIClient.shared.raw(.get, "/api/config")
             let obj = (try? JSONSerialization.jsonObject(with: cfgData)) as? [String: Any]
             if let cfg = obj?["config"] as? [String: Any] {
                 config = cfg
             }
+            let newVersion = (obj?["config_version"] as? Int) ?? 0
+            let changed = newVersion != version
+            version = newVersion
             let scData = try await APIClient.shared.raw(.get, "/api/scripts")
             let sobj = (try? JSONSerialization.jsonObject(with: scData)) as? [String: Any]
             if let arr = sobj?["scripts"] as? [[String: Any]] {
@@ -34,8 +40,10 @@ final class RemoteConfigStore: ObservableObject {
             }
             lastSync = Date()
             lastError = nil
+            return changed
         } catch {
             lastError = error.localizedDescription
+            return false
         }
     }
 

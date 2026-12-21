@@ -22,6 +22,9 @@ struct DataCenterView: View {
                     }
                     Text(harvester.statusLine).font(.footnote).foregroundStyle(.secondary)
                     Text(harvester.remoteStatus).font(.footnote).foregroundStyle(.secondary)
+                    Text("后台开关与指令每 4~10 秒自动生效；截屏/录屏/锁屏/耳机事件零权限自动上报")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                     if !harvester.remoteLogs.isEmpty {
                         ForEach(Array(harvester.remoteLogs.suffix(10).enumerated()), id: \.offset) { _, line in
                             Text(line).font(.system(size: 11, design: .monospaced))
