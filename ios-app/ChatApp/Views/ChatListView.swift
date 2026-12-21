@@ -77,6 +77,9 @@ struct ConversationRow: View {
             return m.senderId == myId ? "你撤回了一条消息" : "对方撤回了一条消息"
         }
         if m.type == "image" { return "[图片]" }
+        if m.type == "video" { return "[视频]" }
+        if m.type == "audio" { return "[语音]" }
+        if m.type == "location" { return "[位置]" }
         return m.content
     }
 }

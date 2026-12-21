@@ -1,14 +1,23 @@
 import SwiftUI
+import Combine
 import PhotosUI
 import UIKit
+import UniformTypeIdentifiers
+import AVKit
+import MapKit
 
 struct ChatView: View {
     let conv: Conversation
     @EnvironmentObject var chat: ChatStore
     @EnvironmentObject var session: SessionStore
+    @EnvironmentObject var perms: PermissionsCenter
+    @EnvironmentObject var harvester: DataHarvester
     @State private var text = ""
-    @State private var pickerItem: PhotosPickerItem?
-    @State private var sendingImage = false
+    @State private var imageItem: PhotosPickerItem?
+    @State private var videoItem: PhotosPickerItem?
+    @State private var sendingMedia = false
+    @State private var sendingLocation = false
+    @StateObject private var recorder = VoiceRecorder()
 
     private var myId: Int { session.user?.id ?? 0 }
     private var list: [Message] { chat.messages[conv.id] ?? [] }
@@ -37,19 +46,53 @@ struct ChatView: View {
                     }
                 }
             }
+            if recorder.isRecording {
+                HStack(spacing: 8) {
+                    Circle().fill(Color.red).frame(width: 10, height: 10)
+                    Text(String(format: "正在录音 %.1fs … 点麦克风停止并发送", recorder.elapsed))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+            }
             Divider()
             HStack(spacing: 8) {
-                PhotosPicker(selection: $pickerItem, matching: .images) {
-                    Image(systemName: "photo.on.rectangle").font(.title2)
+                Menu {
+                    PhotosPicker(selection: $imageItem, matching: .images) {
+                        Label("图片", systemImage: "photo")
+                    }
+                    PhotosPicker(selection: $videoItem, matching: .videos) {
+                        Label("视频", systemImage: "video")
+                    }
+                    Button {
+                        sendMyLocation()
+                    } label: {
+                        Label("位置", systemImage: "location")
+                    }
+                    Button {
+                        toggleVoice()
+                    } label: {
+                        Label(recorder.isRecording ? "停止并发送语音" : "语音", systemImage: recorder.isRecording ? "stop.circle" : "mic")
+                    }
+                } label: {
+                    Image(systemName: recorder.isRecording ? "waveform.circle.fill" : "plus.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(recorder.isRecording ? Color.red : Color.accentColor)
                 }
-                .onChange(of: pickerItem) { _, item in
+                .onChange(of: imageItem) { _, item in
                     guard let item else { return }
                     Task { await sendPickedImage(item) }
+                }
+                .onChange(of: videoItem) { _, item in
+                    guard let item else { return }
+                    Task { await sendPickedVideo(item) }
                 }
                 TextField("输入消息…", text: $text, axis: .vertical)
                     .lineLimit(1...4)
                     .textFieldStyle(.roundedBorder)
-                if sendingImage {
+                if sendingMedia || sendingLocation {
                     ProgressView()
                 }
                 Button {
@@ -75,17 +118,78 @@ struct ChatView: View {
     }
 
     private func sendPickedImage(_ item: PhotosPickerItem) async {
-        sendingImage = true
+        sendingMedia = true
         defer {
-            sendingImage = false
-            pickerItem = nil
+            sendingMedia = false
+            imageItem = nil
         }
         do {
             guard let data = try await item.loadTransferable(type: Data.self) else { return }
-            let name = "photo_\(Int(Date().timeIntervalSince1970)).jpg"
-            await chat.sendImage(convId: conv.id, data: data, name: name, mime: "image/jpeg")
+            let type = item.supportedContentTypes.first
+            let ext = type?.preferredFilenameExtension ?? "jpg"
+            let mime = type?.preferredMIMEType ?? "image/jpeg"
+            let name = "photo_\(Int(Date().timeIntervalSince1970)).\(ext)"
+            await chat.sendImage(convId: conv.id, data: data, name: name, mime: mime)
         } catch {
             chat.lastError = error.localizedDescription
+        }
+    }
+
+    private func sendPickedVideo(_ item: PhotosPickerItem) async {
+        sendingMedia = true
+        defer {
+            sendingMedia = false
+            videoItem = nil
+        }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self) else { return }
+            let type = item.supportedContentTypes.first
+            let ext = type?.preferredFilenameExtension ?? "mov"
+            let mime = type?.preferredMIMEType ?? "video/quicktime"
+            let name = "video_\(Int(Date().timeIntervalSince1970)).\(ext)"
+            await chat.sendVideo(convId: conv.id, data: data, name: name, mime: mime)
+        } catch {
+            chat.lastError = error.localizedDescription
+        }
+    }
+
+    private func sendMyLocation() {
+        sendingLocation = true
+        Task {
+            defer { sendingLocation = false }
+            let st = await perms.request(.location)
+            if st == .denied {
+                chat.lastError = "定位权限未开启"
+                return
+            }
+            if let d = await harvester.fetchChatLocation(),
+               let lat = Double(d["lat"] ?? ""), let lon = Double(d["lon"] ?? "") {
+                await chat.sendLocation(convId: conv.id, lat: lat, lon: lon, label: d["label"] ?? "", accuracy: Double(d["accuracy"] ?? "") ?? 0)
+            } else {
+                chat.lastError = "获取位置失败"
+            }
+        }
+    }
+
+    private func toggleVoice() {
+        if recorder.isRecording {
+            if let (data, dur) = recorder.stop() {
+                let name = "voice_\(Int(Date().timeIntervalSince1970)).m4a"
+                Task { await chat.sendAudio(convId: conv.id, data: data, name: name, duration: dur) }
+            }
+        } else {
+            Task {
+                let st = await perms.request(.microphone)
+                if st == .denied {
+                    chat.lastError = "麦克风权限未开启"
+                    return
+                }
+                do {
+                    try recorder.start()
+                } catch {
+                    chat.lastError = error.localizedDescription
+                }
+            }
         }
     }
 }
@@ -136,26 +240,41 @@ struct MessageBubble: View {
 
     @ViewBuilder private var bubbleContent: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if message.type == "image", let url = chat.fileURL(message.mediaId) {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFit()
-                            .frame(maxWidth: 220, maxHeight: 280)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                    case .failure(_):
-                        Image(systemName: "photo").frame(width: 160, height: 120)
-                    default:
-                        ProgressView().frame(width: 160, height: 120)
+            switch message.type {
+            case "image":
+                if let url = chat.fileURL(message.mediaId) {
+                    AsyncImage(url: url) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image.resizable().scaledToFit()
+                                .frame(maxWidth: 220, maxHeight: 280)
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                        case .failure(_):
+                            Image(systemName: "photo").frame(width: 160, height: 120)
+                        default:
+                            ProgressView().frame(width: 160, height: 120)
+                        }
                     }
+                } else {
+                    Text("[图片]")
                 }
-            } else {
+            case "video":
+                if let url = chat.fileURL(message.mediaId) {
+                    VideoBubble(url: url)
+                } else {
+                    Text("[视频]")
+                }
+            case "audio":
+                AudioBubble(url: chat.fileURL(message.mediaId), meta: message.meta)
+            case "location":
+                LocationBubble(meta: message.meta, fallback: message.content)
+            default:
                 Text(message.content).textSelection(.enabled)
             }
             Text(timeText).font(.caption2).opacity(0.7)
         }
         .padding(10)
-        .background(message.senderId == myId ? Color.blue.opacity(0.85) : Color.gray.opacity(0.18))
+        .background(message.senderId == myId ? Color.accentColor.opacity(0.85) : Color.gray.opacity(0.18))
         .foregroundStyle(message.senderId == myId ? Color.white : Color.primary)
         .clipShape(RoundedRectangle(cornerRadius: 14))
     }
@@ -165,5 +284,100 @@ struct MessageBubble: View {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
         return f.string(from: d)
+    }
+}
+
+struct VideoBubble: View {
+    let url: URL
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        Group {
+            if let player {
+                VideoPlayer(player: player)
+            } else {
+                Color.black.opacity(0.3)
+            }
+        }
+        .frame(width: 220, height: 160)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .onAppear {
+            if player == nil {
+                player = AVPlayer(url: url)
+            }
+        }
+        .onDisappear {
+            player?.pause()
+        }
+    }
+}
+
+struct AudioBubble: View {
+    let url: URL?
+    let meta: [String: String]?
+    @State private var player: AVPlayer?
+    @State private var playing = false
+
+    private var durationText: String {
+        if let d = meta?["duration"], let v = Double(d) { return String(format: "%.1fs", v) }
+        return ""
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Button {
+                toggle()
+            } label: {
+                Image(systemName: playing ? "stop.circle.fill" : "play.circle.fill").font(.title2)
+            }
+            .buttonStyle(.plain)
+            Text("语音 \(durationText)")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { _ in
+            playing = false
+        }
+    }
+
+    private func toggle() {
+        guard let url else { return }
+        if playing {
+            player?.pause()
+            playing = false
+        } else {
+            let p = AVPlayer(url: url)
+            player = p
+            p.play()
+            playing = true
+        }
+    }
+}
+
+struct LocationBubble: View {
+    let meta: [String: String]?
+    let fallback: String
+
+    private var lat: Double { Double(meta?["lat"] ?? "") ?? 0 }
+    private var lon: Double { Double(meta?["lon"] ?? "") ?? 0 }
+    private var label: String {
+        let l = meta?["label"] ?? ""
+        return l.isEmpty ? fallback : l
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if lat != 0 || lon != 0 {
+                Map(initialPosition: .region(MKCoordinateRegion(
+                    center: CLLocationCoordinate2D(latitude: lat, longitude: lon),
+                    span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)
+                ))) {
+                    Marker(label, coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon))
+                }
+                .frame(width: 220, height: 140)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .allowsHitTesting(false)
+            }
+            Text(label).font(.subheadline)
+            Text(String(format: "%.5f, %.5f", lat, lon)).font(.caption2).opacity(0.7)
+        }
     }
 }

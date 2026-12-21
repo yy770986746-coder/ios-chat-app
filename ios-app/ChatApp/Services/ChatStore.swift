@@ -202,9 +202,34 @@ final class ChatStore: ObservableObject {
     }
 
     func sendImage(convId: Int, data: Data, name: String, mime: String) async {
+        await sendMedia(convId: convId, type: "image", data: data, name: name, mime: mime, meta: nil)
+    }
+
+    func sendVideo(convId: Int, data: Data, name: String, mime: String) async {
+        await sendMedia(convId: convId, type: "video", data: data, name: name, mime: mime, meta: nil)
+    }
+
+    func sendAudio(convId: Int, data: Data, name: String, duration: Double) async {
+        await sendMedia(convId: convId, type: "audio", data: data, name: name, mime: "audio/mp4", meta: ["duration": String(format: "%.1f", duration)])
+    }
+
+    func sendLocation(convId: Int, lat: Double, lon: Double, label: String, accuracy: Double) async {
+        do {
+            let msg = try await APIClient.shared.sendMessage(
+                convId: convId, type: "location",
+                content: String(format: "%.6f,%.6f", lat, lon),
+                meta: ["lat": "\(lat)", "lon": "\(lon)", "label": label, "accuracy": "\(accuracy)"]
+            )
+            applyNew(msg)
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
+    private func sendMedia(convId: Int, type: String, data: Data, name: String, mime: String, meta: [String: String]?) async {
         do {
             let f = try await APIClient.shared.uploadFile(data: data, name: name, mime: mime, kind: "chat")
-            let msg = try await APIClient.shared.sendMessage(convId: convId, type: "image", content: "", mediaId: f.fileId)
+            let msg = try await APIClient.shared.sendMessage(convId: convId, type: type, content: "", mediaId: f.fileId, meta: meta)
             applyNew(msg)
         } catch {
             lastError = error.localizedDescription

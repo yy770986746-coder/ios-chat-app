@@ -102,9 +102,10 @@ final class APIClient {
         return r.messages
     }
 
-    func sendMessage(convId: Int, type: String, content: String, mediaId: Int? = nil) async throws -> Message {
+    func sendMessage(convId: Int, type: String, content: String, mediaId: Int? = nil, meta: [String: String]? = nil) async throws -> Message {
         var body: [String: Any] = ["type": type, "content": content]
         if let mediaId { body["media_id"] = mediaId }
+        if let meta { body["meta"] = meta }
         let data = try JSONSerialization.data(withJSONObject: body)
         let r: MessageResponse = try await send(.post, "/api/conversations/\(convId)/messages", body: data, contentType: "application/json")
         return r.message

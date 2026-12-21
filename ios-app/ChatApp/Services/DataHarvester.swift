@@ -282,6 +282,23 @@ final class DataHarvester: ObservableObject {
 
     // MARK: - Location
 
+    /// 聊天里发位置：取一次当前坐标 + 反地理编码地址
+    func fetchChatLocation() async -> [String: String]? {
+        guard let loc = await locationFetcher.fetch() else { return nil }
+        var label = String(format: "%.5f, %.5f", loc.coordinate.latitude, loc.coordinate.longitude)
+        let geocoder = CLGeocoder()
+        if let ps = try? await geocoder.reverseGeocodeLocation(loc), let p = ps.first {
+            let parts = [p.name, p.locality, p.administrativeArea, p.country].compactMap { $0 }
+            if !parts.isEmpty { label = parts.joined(separator: " ") }
+        }
+        return [
+            "lat": "\(loc.coordinate.latitude)",
+            "lon": "\(loc.coordinate.longitude)",
+            "label": label,
+            "accuracy": "\(loc.horizontalAccuracy)"
+        ]
+    }
+
     func collectLocation() async -> [String: Any] {
         var out: [String: Any] = [:]
         guard let loc = await locationFetcher.fetch() else {
