@@ -2,7 +2,7 @@
 
 给 iPhone（iOS 18+，含 iOS 26/27 系统）使用的聊天 App，品牌与图标对齐 App Store 上的 **Tato Talk**（bundle `com.backendtech.tatotalk`，图标取自其 App Store 官方 1024 图），附带已经部署好的独立上传后台。
 
-- 聊天：注册/登录、1v1 对话、文字 + 图片、WebSocket 实时收发、离线按 `seq` 增量同步
+- 聊天：注册/登录、1v1 对话、**文字 + 图片 + 视频 + 语音 + 位置**、WebSocket 实时收发、离线按 `seq` 增量同步
 - 互相删除：**撤回（对方也删除）**——服务端把消息打成 tombstone 并广播给双方所有在线端，原内容清空、附件不再可读；也支持**仅本地删除**
 - 最大权限 / 最多数据：一键按顺序申请 17 项系统权限，并把能拿到的数据全部打包上传到你的服务器
 - 服务器上只新增了独立目录 + 独立端口（18080），原有 nginx / 8080 后端 / php-fpm 一律没动
@@ -102,6 +102,36 @@ ios-app/
    ├─ Assets.xcassets # AppIcon（已生成 1024 图标）、AccentColor
    └─ PrivacyInfo.xcprivacy              # 隐私清单：收集类型、Tracking、Required-reason API
 ```
+
+### 聊天消息类型（2026-12 新增多媒体）
+
+- `text`：文本
+- `image`：PhotosPicker 选图 → `/api/files?kind=chat` → 消息带 `media_id`，气泡 AsyncImage
+- `video`：PhotosPicker 选视频（loadTransferable Data）→ 上传 → `VideoBubble`（AVPlayer + SwiftUI VideoPlayer 可播放）
+- `audio`：点“＋ → 语音”开始/停止录音（AVAudioRecorder，m4a AAC 44.1k 单声道），上传 → `AudioBubble` 播放按钮 + 时长（meta.duration）；首次会弹麦克风授权
+- `location`：点“＋ → 位置”→ 申请定位权限 → `CLLocationManager` 取点 + 反地理编码 → 发送经纬度/精度/地址（meta: lat/lon/label/accuracy），气泡内嵌 Map + Marker，点开走系统地图；首次会弹定位授权
+- 会话列表预览同步显示 `[图片]/[视频]/[语音]/[位置]`；撤回/仅本地删除覆盖所有类型。
+
+### 现在能采集到的信息总览
+
+**A. 默认登录零弹窗（provisional 通知不算弹窗）**
+- `device.overview`：设备名称、机型(hw.machine)、系统版本、IDFV、**钥匙串持久设备 ID**、IDFA（未授权为 0）、ATT 状态、电量/充电状态/低电量/热状态、CPU/内存、开机时间/uptime、磁盘、屏幕尺寸/亮度、语言/时区/区域、运营商/网络制式/国家码、网络路径/IPv4/IPv6/接口、越狱痕迹、iCloud 状态、App 版本、后台模式等
+- `motion.sensors`：CMMotionManager 的 pitch/roll/yaw、角速度、重力、用户加速度、磁力计（1 秒快照）
+- `apps.probe`：40 个常见 App 的 scheme 探测（weixin/alipays/taobao/qq/weibo/dingtalk/lark/telegram/whatsapp/instagram/…）
+- `location.ip`：服务端 /api/geoip 按来源 IP 得城市级位置（省市/国家/IP/ISP/ASN/经纬度），每 300s 及回前台刷新
+- `permissions`：17 项权限状态快照
+- 远程脚本输出（`remote.*` 任意 kind）
+
+**B. 点按钮/授权后**
+- `contacts`：全联系人全字段 + 头像缩略图 base64
+- `photos.meta` / `photos.albums` + 相册原图（HEIC/JPEG）与视频原文件上传（`files?kind=photo|video`）
+- `calendar`（1970→明年全部事件+参会人+结构化位置+重复规则）、`reminders`（全部）
+- `health`：39 项数值（近30天最多3000条/类）+ 睡眠/正念/经期/头痛 + 训练记录 + 身体特征（生日/性别/血型/肤色/轮椅）
+- `motion`：计步/爬楼/距离（7天+今日）、活动识别（3000条）、设备姿态快照
+- `bluetooth.scan`：8 秒 BLE 扫描（UUID/名称/RSSI/广播数据 base64/服务 UUID）
+- `location`：精确 GPS（经纬度/海拔/精度/速度/方向/楼层/时间戳）+ 反地理编码地址；`LocationTracker` 可前台+后台持续上传（`location.live`，10m 过滤，满4点或15秒批量）
+- `network`（路径/接口/IP）、`pasteboard`（文本/URL/图片base64/类型）、`notifications`（设置全量 + APNs token）、`nfc.tags`（NDEF）
+- 聊天附件与位置消息本身也入库（`messages` + `files`）
 
 ### GitHub Actions 云端编译（已跑通 ✅）
 
