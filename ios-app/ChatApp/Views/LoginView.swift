@@ -17,7 +17,7 @@ struct LoginView: View {
                     .foregroundStyle(.blue)
                 Text("TatoTalk")
                     .font(.largeTitle.bold())
-                Text("iOS 聊天 · 双方撤回 · 全量数据采集")
+                Text("简单聊天，随时联系")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
@@ -71,13 +71,6 @@ struct LoginView: View {
 
                 Spacer()
 
-                Text("服务器：\(AppConfig.baseURL.absoluteString)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Text("第一个注册的账号自动成为管理员（可撤回任意消息）")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
             }
             .padding(24)
         }

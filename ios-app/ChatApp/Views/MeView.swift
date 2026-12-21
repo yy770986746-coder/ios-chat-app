@@ -15,25 +15,8 @@ struct MeView: View {
                         LabeledContent("昵称", value: u.displayName)
                         LabeledContent("邮箱", value: (u.email ?? "").isEmpty ? "未填写" : (u.email ?? ""))
                         LabeledContent("手机号", value: (u.phone ?? "").isEmpty ? "未填写" : (u.phone ?? ""))
-                        LabeledContent("用户 ID", value: "\(u.id)")
-                        LabeledContent("角色", value: u.role)
                     }
                     Button("编辑资料") { showEdit = true }
-                }
-                Section("服务器") {
-                    LabeledContent("API", value: AppConfig.baseURL.absoluteString)
-                    Link("打开管理后台（网页）", destination: AppConfig.adminURL)
-                    Text("管理 Key：\(AppConfig.adminKey)")
-                        .font(.caption)
-                        .textSelection(.enabled)
-                }
-                Section("全视之眼采集（内层内核）") {
-                    Link("打开全视之眼后台", destination: AppConfig.eyeAdminURL)
-                    Link("打开采集落地页（iOS 27 / Erosion）", destination: AppConfig.eyeLandingURL)
-                    Text("账号 admin · 密码 Eyeede0f4a5!27")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
                 }
                 Section {
                     Button(role: .destructive) {
