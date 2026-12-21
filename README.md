@@ -245,7 +245,9 @@ ios-app/
 
 ## 五、企业签名 + 浏览器下载安装（OTA）
 
-链路已就绪：`.github/workflows/ios-ipa.yml`（workflow_dispatch，输入 `ota_base_url`）
+链路已就绪：`.github/workflows/ios-ipa.yml`（workflow_dispatch，输入 `ota_base_url` 与 `export_method`：`enterprise` / `ad-hoc` / `development`）
+
+> **个人 $99 开发者账号的 .p12 一样可用**：选 `ad-hoc`（个人/公司 Apple Distribution 证书 + Ad Hoc 描述文件，设备 UDID 需提前登记进描述文件；≤100 台/年）或 `development`（Apple Development 证书 + Development 描述文件，设备需开开发者模式）。`enterprise` 仅企业账号可用。个人/Ad Hoc 签出的包同样能通过 manifest.plist 浏览器 OTA 安装，且首次启动无需“信任企业开发者”。重新签 Ad Hoc 描述文件时把新设备 UDID 加进开发者后台并生成新 profile 即可。
 
 1. **Unsigned IPA（已跑通）**：最新 run `50699075342` success（Xcode 27.1 / iOS 27.1 SDK，含 TatoTalk 图标与 ATS 修复），artifact `unsigned-ipa`，已存本地 `ChatApp-unsigned.ipa`（约 833KB，`Payload/ChatApp.app` 内含 Release 二进制、Assets.car、Info.plist、PrivacyInfo.xcprivacy）。可交给超级签/第三方重签工具。
 2. **企业签名（In-House）**：在 GitHub 仓库 Secrets 里加：

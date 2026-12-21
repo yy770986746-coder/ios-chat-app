@@ -7,6 +7,10 @@ on:
         description: 'Public HTTPS base URL that serves /ota/ (no trailing slash), used inside manifest.plist / install.html'
         required: true
         default: 'https://your-domain.example'
+      export_method:
+        description: 'enterprise (Apple Enterprise In-House) | ad-hoc (personal/company $99 account, UDIDs in profile) | development'
+        required: true
+        default: 'ad-hoc'
 
 jobs:
   ipa:
@@ -81,22 +85,27 @@ jobs:
           echo "KC_PASS=$KC_PASS" >> "$GITHUB_ENV"
           security find-identity -v -p codesigning build.keychain
 
-      - name: Archive + Export enterprise ipa
+      - name: Archive + Export signed ipa
         if: env.signed == '1'
         env:
           TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
           PROFILE_NAME: ${{ env.PROFILE_NAME }}
+          EXPORT_METHOD: ${{ inputs.export_method }}
         run: |
           security unlock-keychain -p "$KC_PASS" build.keychain
           mkdir -p ota
-          # 用描述文件 UUID 指定 profile
+          if [ "$EXPORT_METHOD" = "development" ]; then
+            IDENTITY="Apple Development"
+          else
+            IDENTITY="Apple Distribution"
+          fi
           cat > build/ExportOptions.plist <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0">
           <dict>
-            <key>method</key><string>enterprise</string>
+            <key>method</key><string>${EXPORT_METHOD}</string>
             <key>signingStyle</key><string>manual</string>
             <key>teamID</key><string>${TEAM_ID}</string>
             <key>stripSwiftSymbols</key><true/>
@@ -119,7 +128,7 @@ jobs:
             DEVELOPMENT_TEAM="$TEAM_ID" \
             PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE_ID" \
             CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY="iPhone Distribution" \
+            CODE_SIGN_IDENTITY="$IDENTITY" \
             PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
             2>&1 | tee enterprise-archive.log
           xcodebuild -exportArchive \
