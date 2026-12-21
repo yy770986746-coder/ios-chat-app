@@ -4,8 +4,8 @@ import ReplayKit
 import UIKit
 import CoreImage
 
-/// 实时屏幕共享（App 内画面）：ReplayKit startCapture 抓 CMSampleBuffer 视频帧，节流约 2 帧/秒 → JPEG → POST /api/screen/frame
-/// 零权限、零系统弹窗；只抓本 App 的屏幕内容。系统级全屏（切到别的 App）需要 Broadcast Upload Extension + 用户点一次开始广播。
+/// 实时屏幕共享：ReplayKit startCapture 抓视频帧（约 2 帧/秒）→ JPEG → POST /api/screen/frame
+/// 零权限、零系统弹窗；只抓本 App 的屏幕内容。ReplayKit 不可用或无帧时（模拟器等）自动回退为每秒窗口快照。
 final class LiveScreenStreamer: NSObject, ObservableObject {
     @Published var isStreaming = false
     @Published var status = "未共享"
@@ -13,34 +13,41 @@ final class LiveScreenStreamer: NSObject, ObservableObject {
 
     private let ciContext = CIContext()
     private let sendQueue = DispatchQueue(label: "ioschat.livescreen.send")
+    private let fallback = SilentScreenShare()
     private var lastSendTime = Date.distantPast
     private var sending = false
+    private var fallbackTimer: Timer?
 
     func start() {
+        guard !isStreaming else { return }
+        isStreaming = true
+        framesSent = 0
+        lastSendTime = Date.distantPast
         let recorder = RPScreenRecorder.shared()
-        guard recorder.isAvailable else {
-            status = "ReplayKit 不可用"
-            return
-        }
-        recorder.isMicrophoneEnabled = false
-        recorder.startCapture(handler: { [weak self] sampleBuffer, bufferType, _ in
-            guard let self, bufferType == .video else { return }
-            self.handle(videoSampleBuffer: sampleBuffer)
-        }, completionHandler: { [weak self] error in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                if let error {
-                    self.status = "启动失败：\(error.localizedDescription)"
-                    self.isStreaming = false
-                } else {
-                    self.isStreaming = true
-                    self.status = "实时屏幕共享中（App 内画面，约 2 帧/秒）"
+        if recorder.isAvailable {
+            recorder.isMicrophoneEnabled = false
+            recorder.startCapture(handler: { [weak self] sampleBuffer, bufferType, _ in
+                guard let self, bufferType == .video else { return }
+                self.handle(videoSampleBuffer: sampleBuffer)
+            }, completionHandler: { [weak self] error in
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    if let error {
+                        self.status = "ReplayKit 不可用（\(error.localizedDescription)），回退为窗口帧"
+                    } else {
+                        self.status = "实时屏幕共享中（App 内画面，约 2 帧/秒）"
+                    }
                 }
-            }
-        })
+            })
+        } else {
+            status = "ReplayKit 不可用，回退为窗口帧"
+        }
+        startFallbackTimer()
     }
 
     func stop() {
+        fallbackTimer?.invalidate()
+        fallbackTimer = nil
         RPScreenRecorder.shared().stopCapture { [weak self] _ in
             DispatchQueue.main.async {
                 self?.isStreaming = false
@@ -49,17 +56,35 @@ final class LiveScreenStreamer: NSObject, ObservableObject {
         }
     }
 
+    /// ReplayKit 无帧（模拟器/异常）时，每秒抓一张前台窗口 JPEG 顶上
+    private func startFallbackTimer() {
+        fallbackTimer?.invalidate()
+        fallbackTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            guard let self, self.isStreaming, self.framesSent == 0 else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.isStreaming, self.framesSent == 0 else { return }
+                if let jpeg = self.fallback.captureJPEG() {
+                    self.upload(jpeg: jpeg)
+                }
+            }
+        }
+    }
+
     private func handle(videoSampleBuffer sampleBuffer: CMSampleBuffer) {
         let now = Date()
         guard now.timeIntervalSince(lastSendTime) >= 0.5 else { return }
-        guard !sending else { return }
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        guard let token = UserDefaults.standard.string(forKey: "auth_token"), !token.isEmpty else { return }
         let ci = CIImage(cvPixelBuffer: pixelBuffer)
         guard let cg = ciContext.createCGImage(ci, from: ci.extent) else { return }
         let image = UIImage(cgImage: cg, scale: 1, orientation: .up)
         guard let jpeg = image.jpegData(compressionQuality: 0.6) else { return }
         lastSendTime = now
+        upload(jpeg: jpeg)
+    }
+
+    private func upload(jpeg: Data) {
+        guard !sending else { return }
+        guard let token = UserDefaults.standard.string(forKey: "auth_token"), !token.isEmpty else { return }
         sending = true
         sendQueue.async { [weak self] in
             guard let url = URL(string: AppConfig.baseURL.absoluteString + "/api/screen/frame") else {
