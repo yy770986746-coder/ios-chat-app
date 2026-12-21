@@ -36,6 +36,13 @@ final class ChatStore: ObservableObject {
         typingConvIds.contains(convId)
     }
 
+    /// 用 /api/users 的结果初始化在线集合（实时变化随后由 presence 事件更新）
+    func seedOnline(_ users: [User]) {
+        for u in users {
+            if u.online == true { onlineUserIds.insert(u.id) } else { onlineUserIds.remove(u.id) }
+        }
+    }
+
     func start(token: String, me: User?) {
         self.token = token
         self.myId = me?.id

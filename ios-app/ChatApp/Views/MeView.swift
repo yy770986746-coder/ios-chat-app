@@ -3,6 +3,7 @@ import SwiftUI
 struct MeView: View {
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var chat: ChatStore
+    @EnvironmentObject var harvester: DataHarvester
     @State private var showEdit = false
 
     var body: some View {
@@ -28,6 +29,7 @@ struct MeView: View {
                 }
                 Section {
                     Button(role: .destructive) {
+                        harvester.shutdown()
                         chat.stop()
                         session.logout()
                     } label: {

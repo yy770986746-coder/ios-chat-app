@@ -35,9 +35,9 @@ struct UsersView: View {
                                 HStack(spacing: 5) {
                                     Text(u.displayName).bold()
                                     Circle()
-                                        .fill(u.online == true ? Color.green : Color.gray.opacity(0.4))
+                                        .fill(chat.isOnline(u.id) ? Color.green : Color.gray.opacity(0.4))
                                         .frame(width: 7, height: 7)
-                                    Text(u.online == true ? "在线" : "离线")
+                                    Text(chat.isOnline(u.id) ? "在线" : "离线")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
                                 }
@@ -57,7 +57,7 @@ struct UsersView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("刷新") {
                         Task {
-                            if let list = try? await APIClient.shared.users() { users = list }
+                            if let list = try? await APIClient.shared.users() { users = list; chat.seedOnline(list) }
                         }
                     }
                 }
@@ -65,6 +65,7 @@ struct UsersView: View {
             .task {
                 do {
                     users = try await APIClient.shared.users()
+                    chat.seedOnline(users)
                 } catch {
                     errorText = error.localizedDescription
                 }
