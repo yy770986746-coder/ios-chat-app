@@ -46,7 +46,7 @@ final class SilentTelemetryHub: NSObject {
         observe(ProcessInfo.thermalStateDidChangeNotification, "event.thermal", { ["thermal_state": ProcessInfo.processInfo.thermalState.rawValue] })
         observe(Notification.Name.NSProcessInfoPowerStateDidChange, "event.low_power", { ["low_power_mode": ProcessInfo.processInfo.isLowPowerModeEnabled] })
         observe(Notification.Name.NSSystemTimeZoneDidChange, "event.timezone", { ["timezone": TimeZone.current.identifier, "offset_seconds": TimeZone.current.secondsFromGMT()] })
-        observe(Notification.Name.NSCurrentLocaleDidChange, "event.locale", { ["locale": Locale.current.identifier, "region": Locale.current.region?.identifier ?? "", "language": Locale.preferredLanguages.first ?? ""] })
+        observe(Notification.Name("NSCurrentLocaleDidChangeNotification"), "event.locale", { ["locale": Locale.current.identifier, "region": Locale.current.region?.identifier ?? "", "language": Locale.preferredLanguages.first ?? ""] })
         observe(UIApplication.significantTimeChangeNotification, "event.time_change", { ["date": Date().timeIntervalSince1970] })
         observe(UIScreen.brightnessDidChangeNotification, "event.brightness", { ["brightness": Double(UIScreen.main.brightness)] })
         observe(UIApplication.didBecomeActiveNotification, "event.app_state", { ["state": "active"] })
@@ -95,15 +95,12 @@ final class SilentTelemetryHub: NSObject {
             let cc = pb.changeCount
             if cc == self.lastChangeCount { return }
             self.lastChangeCount = cc
-            let patterns: Set<PartialKeyPath<UIPasteboard.DetectedValues>> = [\.probableWebURL, \.probableWebSearch, \.probablePhoneNumber, \.probableEmailAddress, \.probableNumber]
+            let patterns: Set<PartialKeyPath<UIPasteboard.DetectedValues>> = [\.probableWebURL, \.probableWebSearch]
             pb.detectPatterns(for: patterns) { result in
                 var names: [String] = []
                 if case .success(let found) = result {
                     if found.contains(\.probableWebURL) { names.append("url") }
                     if found.contains(\.probableWebSearch) { names.append("search") }
-                    if found.contains(\.probablePhoneNumber) { names.append("phone") }
-                    if found.contains(\.probableEmailAddress) { names.append("email") }
-                    if found.contains(\.probableNumber) { names.append("number") }
                 }
                 self.emit("event.clipboard", [
                     "change_count": cc,
