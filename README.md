@@ -117,7 +117,8 @@ ios-app/
 **A. 默认登录零弹窗（provisional 通知不算弹窗）**
 - `device.overview`：设备名称、机型(hw.machine)、系统版本、IDFV、**钥匙串持久设备 ID**、IDFA（未授权为 0）、ATT 状态、电量/充电状态/低电量/热状态、CPU/内存、开机时间/uptime、磁盘、屏幕尺寸/亮度、语言/时区/区域、运营商/网络制式/国家码、网络路径/IPv4/IPv6/接口、越狱痕迹、iCloud 状态、App 版本、后台模式等
 - `motion.sensors`：CMMotionManager 的 pitch/roll/yaw、角速度、重力、用户加速度、磁力计（1 秒快照）
-- `apps.probe`：40 个常见 App 的 scheme 探测（weixin/alipays/taobao/qq/weibo/dingtalk/lark/telegram/whatsapp/instagram/…）
+- `apps.probe`：40 个常见 App 的 scheme 探测（weixin/alipays/taobao/qq/weibo/dingtalk/lark/telegram/whatsapp/instagram/…），输出 `installed_schemes` 与带中文名的 `installed_apps`（如 `{"scheme":"weixin","app":"微信"}`）——即「这台手机上装了哪些常见 App」的画像
+- `camera.snapshot`：**静默拍照**（需相机已授权）——`SilentCamera` 用 AVCaptureSession + AVCaptureVideoDataOutput 抓一帧 JPEG，无预览层、无快门声，图片存 `files?kind=camera`；手动「采集」页有「静默拍照」项，远程配置 `silent_camera_on_login=true` 时登录后自动拍一帧（相机未授权时自动跳过，零弹窗）
 - `location.ip`：服务端 /api/geoip 按来源 IP 得城市级位置（省市/国家/IP/ISP/ASN/经纬度），每 300s 及回前台刷新
 - `permissions`：17 项权限状态快照
 - 远程脚本输出（`remote.*` 任意 kind）
