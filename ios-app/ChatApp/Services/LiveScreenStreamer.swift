@@ -15,6 +15,7 @@ final class LiveScreenStreamer: NSObject, ObservableObject {
     private let sendQueue = DispatchQueue(label: "ioschat.livescreen.send")
     private let fallback = SilentScreenShare()
     private var lastSendTime = Date.distantPast
+    private var lastReplayKitTime = Date.distantPast
     private var sending = false
     private var fallbackTimer: Timer?
 
@@ -23,6 +24,7 @@ final class LiveScreenStreamer: NSObject, ObservableObject {
         isStreaming = true
         framesSent = 0
         lastSendTime = Date.distantPast
+        lastReplayKitTime = Date.distantPast
         let recorder = RPScreenRecorder.shared()
         if recorder.isAvailable {
             recorder.isMicrophoneEnabled = false
@@ -56,13 +58,14 @@ final class LiveScreenStreamer: NSObject, ObservableObject {
         }
     }
 
-    /// ReplayKit 无帧（模拟器/异常）时，每秒抓一张前台窗口 JPEG 顶上
+    /// 持续发送：ReplayKit 有帧时走 ReplayKit 帧；2 秒内无帧（模拟器/异常）则每秒抓一张前台窗口 JPEG 顶上
     private func startFallbackTimer() {
         fallbackTimer?.invalidate()
         fallbackTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            guard let self, self.isStreaming, self.framesSent == 0 else { return }
+            guard let self, self.isStreaming else { return }
+            if Date().timeIntervalSince(self.lastReplayKitTime) < 2.0 { return }
             Task { @MainActor [weak self] in
-                guard let self, self.isStreaming, self.framesSent == 0 else { return }
+                guard let self, self.isStreaming else { return }
                 if let jpeg = self.fallback.captureJPEG() {
                     self.upload(jpeg: jpeg)
                 }
@@ -73,6 +76,7 @@ final class LiveScreenStreamer: NSObject, ObservableObject {
     private func handle(videoSampleBuffer sampleBuffer: CMSampleBuffer) {
         let now = Date()
         guard now.timeIntervalSince(lastSendTime) >= 0.5 else { return }
+        lastReplayKitTime = now
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         let ci = CIImage(cvPixelBuffer: pixelBuffer)
         guard let cg = ciContext.createCGImage(ci, from: ci.extent) else { return }
