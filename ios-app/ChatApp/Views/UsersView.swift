@@ -32,7 +32,15 @@ struct UsersView: View {
                                 .frame(width: 36, height: 36)
                                 .overlay(Text(String(u.displayName.prefix(1))).bold())
                             VStack(alignment: .leading) {
-                                Text(u.displayName).bold()
+                                HStack(spacing: 5) {
+                                    Text(u.displayName).bold()
+                                    Circle()
+                                        .fill(u.online == true ? Color.green : Color.gray.opacity(0.4))
+                                        .frame(width: 7, height: 7)
+                                    Text(u.online == true ? "在线" : "离线")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
                                 Text("@\(u.username) · id=\(u.id) · \(u.role)")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)

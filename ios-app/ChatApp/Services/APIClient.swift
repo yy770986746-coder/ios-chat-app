@@ -62,13 +62,15 @@ final class APIClient {
 
     // MARK: - Auth
 
-    func register(username: String, password: String, displayName: String) async throws -> AuthResponse {
+    func register(username: String, password: String, displayName: String, email: String = "", phone: String = "") async throws -> AuthResponse {
         struct Body: Encodable {
             let username: String
             let password: String
             let display_name: String
+            let email: String?
+            let phone: String?
         }
-        return try await postJSON("/api/register", Body(username: username, password: password, display_name: displayName), auth: false)
+        return try await postJSON("/api/register", Body(username: username, password: password, display_name: displayName, email: email.isEmpty ? nil : email, phone: phone.isEmpty ? nil : phone), auth: false)
     }
 
     func login(username: String, password: String) async throws -> AuthResponse {
@@ -131,6 +133,25 @@ final class APIClient {
     func summary() async throws -> [SummaryItem] {
         let r: SummaryResponse = try await send(.get, "/api/summary")
         return r.uploads
+    }
+
+    // MARK: - Profile / read receipts
+
+    struct UserEnvelope: Codable { let user: User }
+
+    func updateProfile(displayName: String, email: String, phone: String) async throws -> User {
+        struct Body: Encodable {
+            let display_name: String
+            let email: String
+            let phone: String
+        }
+        let r: UserEnvelope = try await postJSON("/api/me", Body(display_name: displayName, email: email, phone: phone))
+        return r.user
+    }
+
+    func markRead(convId: Int) async throws {
+        let data = try JSONSerialization.data(withJSONObject: [String: Any]())
+        let _: SimpleOK = try await send(.post, "/api/conversations/\(convId)/read", body: data, contentType: "application/json")
     }
 
     /// 服务端按请求来源 IP 做城市级定位（零权限、无弹窗）

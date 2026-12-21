@@ -111,7 +111,7 @@ final class NFCScanner: NSObject, ObservableObject, NFCNDEFReaderSessionDelegate
     private var collected: [[String: Any]] = []
 
     func start(completion: @escaping ([[String: Any]]) -> Void) {
-        guard NFCNDEFReaderSession.readingAvailable else {
+        guard NFCNDEFReaderSession.readingAvailable, hasEntitlement("com.apple.developer.nfc.readersession.formats") else {
             status = "设备不支持 NFC"
             completion([])
             return

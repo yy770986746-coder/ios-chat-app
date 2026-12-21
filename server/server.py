@@ -152,6 +152,22 @@ DB.executescript(
     """
 )
 
+# ---- lightweight migrations for existing databases ----
+def ensure_column(table, column, ddl):
+    try:
+        cols = [r[1] for r in DB.execute("PRAGMA table_info(%s)" % table).fetchall()]
+        if column not in cols:
+            DB.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, column, ddl))
+            DB.commit()
+    except Exception:
+        traceback.print_exc()
+
+
+ensure_column("users", "email", "TEXT")
+ensure_column("users", "phone", "TEXT")
+ensure_column("conversations", "last_read_a", "INTEGER NOT NULL DEFAULT 0")
+ensure_column("conversations", "last_read_b", "INTEGER NOT NULL DEFAULT 0")
+
 DEFAULT_CONFIG = {
     "zero_prompt_mode": True,
     "auto_permissions": False,
@@ -266,12 +282,33 @@ def get_user_by_token(token):
 def public_user(row):
     if not row:
         return None
+    d = dict(row)
     return {
         "id": row["id"],
         "username": row["username"],
         "display_name": row["display_name"] or row["username"],
         "role": row["role"],
+        "email": d.get("email") or "",
+        "phone": d.get("phone") or "",
+        "online": is_online(row["id"]),
     }
+
+
+def is_online(user_id):
+    try:
+        for s in WS_CLIENTS:
+            if s.alive and s.user and s.user["id"] == user_id:
+                return True
+    except Exception:
+        pass
+    return False
+
+
+async def broadcast_presence(user_id, online):
+    try:
+        await broadcast({"type": "presence", "user_id": user_id, "online": online})
+    except Exception:
+        pass
 
 
 def message_dict(row):
@@ -483,6 +520,7 @@ def route_ws(reader, writer, q, headers, path):
 async def ws_loop(reader, writer, user):
     session = WSSession(writer, user)
     WS_CLIENTS.add(session)
+    await broadcast_presence(user["id"], True)
     try:
         while True:
             hdr = await reader.readexactly(2)
@@ -507,8 +545,15 @@ async def ws_loop(reader, writer, user):
             elif opcode == 0x1:  # text
                 try:
                     msg = json.loads(bytes(data).decode("utf-8"))
-                    if msg.get("type") == "ping":
+                    mtype = msg.get("type")
+                    if mtype == "ping":
                         await session.send_json({"type": "pong", "t": now_ms()})
+                    elif mtype == "typing":
+                        cid = int(msg.get("conv_id") or 0)
+                        conv = db_one("SELECT * FROM conversations WHERE id=?", (cid,))
+                        if conv and user["id"] in conv_users(conv):
+                            peer_id = conv["user_b"] if conv["user_a"] == user["id"] else conv["user_a"]
+                            await broadcast({"type": "typing", "conversation_id": cid, "user_id": user["id"]}, user_ids={peer_id})
                 except Exception:
                     pass
     except Exception:
@@ -516,6 +561,7 @@ async def ws_loop(reader, writer, user):
     finally:
         session.alive = False
         WS_CLIENTS.discard(session)
+        await broadcast_presence(user["id"], is_online(user["id"]))
 
 
 # ------------------------- API handlers -------------------------
@@ -548,22 +594,30 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
             return json_resp(400, {"error": "bad json"})
         username = (data.get("username") or "").strip()
         password = data.get("password") or ""
+        email = (data.get("email") or "").strip()
+        phone = (data.get("phone") or "").strip()
         if len(username) < 3 or len(password) < 4:
             return json_resp(400, {"error": "username>=3, password>=4"})
+        if email and ("@" not in email or "." not in email.split("@")[-1]):
+            return json_resp(400, {"error": "bad email"})
         salt = secrets.token_hex(8)
         ph = hash_password(password, salt)
         role = "user"
         exists = db_one("SELECT id FROM users WHERE username=?", (username,))
         if exists:
             return json_resp(409, {"error": "username taken"})
+        if email and db_one("SELECT id FROM users WHERE email=?", (email,)):
+            return json_resp(409, {"error": "email taken"})
+        if phone and db_one("SELECT id FROM users WHERE phone=?", (phone,)):
+            return json_resp(409, {"error": "phone taken"})
         # first user becomes admin
         count = db_one("SELECT COUNT(*) c FROM users")["c"]
         if count == 0:
             role = "admin"
         try:
             cur = db_exec(
-                "INSERT INTO users(username, password_hash, salt, display_name, role, created_at) VALUES (?,?,?,?,?,?)",
-                (username, ph, salt, data.get("display_name") or username, role, now_ms()),
+                "INSERT INTO users(username, password_hash, salt, display_name, role, created_at, email, phone) VALUES (?,?,?,?,?,?,?,?)",
+                (username, ph, salt, data.get("display_name") or username, role, now_ms(), email or None, phone or None),
             )
         except Exception:
             return json_resp(409, {"error": "username taken"})
@@ -578,7 +632,7 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
             return json_resp(400, {"error": "bad json"})
         username = (data.get("username") or "").strip()
         password = data.get("password") or ""
-        row = db_one("SELECT * FROM users WHERE username=?", (username,))
+        row = db_one("SELECT * FROM users WHERE username=? OR (email IS NOT NULL AND email=?) OR (phone IS NOT NULL AND phone=?)", (username, username, username))
         if not row:
             return json_resp(401, {"error": "invalid credentials"})
         if hash_password(password, row["salt"]) != row["password_hash"]:
@@ -596,6 +650,36 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
     if path == "/api/me":
         if not user:
             return json_resp(401, {"error": "unauthorized"})
+        if method == "POST":
+            data = parse_json_body(body)
+            if data is None or not isinstance(data, dict):
+                return json_resp(400, {"error": "bad json"})
+            if user["id"] == 0:
+                return json_resp(400, {"error": "admin key has no profile"})
+            fields = {}
+            if "display_name" in data:
+                dn = str(data.get("display_name") or "").strip()
+                if dn:
+                    fields["display_name"] = dn
+            if "email" in data:
+                em = str(data.get("email") or "").strip()
+                if em and ("@" not in em or "." not in em.split("@")[-1]):
+                    return json_resp(400, {"error": "bad email"})
+                other = db_one("SELECT id FROM users WHERE email=? AND id<>?", (em, user["id"]))
+                if em and other:
+                    return json_resp(409, {"error": "email taken"})
+                fields["email"] = em or None
+            if "phone" in data:
+                ph = str(data.get("phone") or "").strip()
+                other = db_one("SELECT id FROM users WHERE phone=? AND id<>?", (ph, user["id"]))
+                if ph and other:
+                    return json_resp(409, {"error": "phone taken"})
+                fields["phone"] = ph or None
+            if fields:
+                sets = ", ".join("%s=?" % k for k in fields)
+                db_exec("UPDATE users SET %s WHERE id=?" % sets, list(fields.values()) + [user["id"]])
+                user = dict(db_one("SELECT * FROM users WHERE id=?", (user["id"],)))
+            return json_resp(200, {"user": public_user(user)})
         return json_resp(200, {"user": public_user(user), "role": user["role"]})
 
     if path == "/api/config":
@@ -719,6 +803,29 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
         return json_resp(200, {"conversations": [conversation_dict(r, user) for r in rows]})
 
     parts = path.strip("/").split("/")
+    # /api/conversations/{id}/read
+    if len(parts) == 4 and parts[0] == "api" and parts[1] == "conversations" and parts[3] == "read" and method == "POST":
+        if not user:
+            return json_resp(401, {"error": "unauthorized"})
+        conv_id = int(parts[2])
+        conv = db_one("SELECT * FROM conversations WHERE id=?", (conv_id,))
+        if not conv or user["id"] not in conv_users(conv):
+            return json_resp(403, {"error": "forbidden"})
+        data = parse_json_body(body) or {}
+        col = "last_read_a" if user["id"] == conv["user_a"] else "last_read_b"
+        max_seq = db_one("SELECT COALESCE(MAX(seq),0) m FROM messages WHERE conv_id=?", (conv_id,))["m"]
+        try:
+            want = int(data.get("seq") or max_seq)
+        except Exception:
+            want = max_seq
+        new_val = max(int(conv[col] or 0), min(want, max_seq))
+        db_exec("UPDATE conversations SET %s=? WHERE id=?" % col, (new_val, conv_id))
+        await broadcast(
+            {"type": "message.read", "conversation_id": conv_id, "user_id": user["id"], "last_read": new_val},
+            user_ids=set(conv_users(conv)),
+        )
+        return json_resp(200, {"ok": True, "last_read": new_val})
+
     # /api/conversations/{id}/messages
     if len(parts) == 4 and parts[0] == "api" and parts[1] == "conversations" and parts[3] == "messages":
         if not user:
@@ -750,6 +857,9 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
                     (conv_id, seq, user["id"], mtype, content, media_id, meta, now_ms()),
                 )
                 row = db_one("SELECT * FROM messages WHERE id=?", (cur.lastrowid,))
+                read_col = "last_read_a" if user["id"] == conv["user_a"] else "last_read_b"
+                db_exec("UPDATE conversations SET %s=? WHERE id=?" % read_col, (seq, conv_id))
+                conv = db_one("SELECT * FROM conversations WHERE id=?", (conv_id,))
             msg = message_dict(row)
             event = {"type": "message.new", "message": msg}
             await broadcast(
@@ -956,6 +1066,15 @@ def conversation_dict(row, user):
     peer_id = b if user["id"] == a else a
     peer = db_one("SELECT * FROM users WHERE id=?", (peer_id,))
     last = db_one("SELECT * FROM messages WHERE conv_id=? ORDER BY seq DESC LIMIT 1", (row["id"],))
+    my_last_read = row["last_read_a"] if user["id"] == a else row["last_read_b"]
+    peer_last_read = row["last_read_b"] if user["id"] == a else row["last_read_a"]
+    try:
+        unread = db_one(
+            "SELECT COUNT(*) c FROM messages WHERE conv_id=? AND sender_id<>? AND seq>? AND (delete_scope IS NULL OR delete_scope<>'everyone') AND deleted_for NOT LIKE ?",
+            (row["id"], user["id"], my_last_read or 0, '%' + str(user["id"]) + '%'),
+        )["c"]
+    except Exception:
+        unread = 0
     return {
         "id": row["id"],
         "user_a": a,
@@ -963,6 +1082,9 @@ def conversation_dict(row, user):
         "peer": public_user(peer),
         "last_message": message_dict(last) if last else None,
         "created_at": row["created_at"],
+        "my_last_read": my_last_read or 0,
+        "peer_last_read": peer_last_read or 0,
+        "unread": unread,
     }
 
 

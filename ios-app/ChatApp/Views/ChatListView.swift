@@ -56,6 +56,7 @@ struct ChatListView: View {
 struct ConversationRow: View {
     let conv: Conversation
     let myId: Int
+    @EnvironmentObject var chat: ChatStore
 
     var body: some View {
         HStack(spacing: 12) {
@@ -64,10 +65,29 @@ struct ConversationRow: View {
                 .frame(width: 44, height: 44)
                 .overlay(Text(String((conv.peer?.displayName ?? "?").prefix(1))).bold().foregroundStyle(.blue))
             VStack(alignment: .leading, spacing: 4) {
-                Text(conv.peer?.displayName ?? "未知用户").font(.headline)
-                Text(preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(conv.peer?.displayName ?? "未知用户").font(.headline)
+                    if let p = conv.peer {
+                        Circle()
+                            .fill(chat.isOnline(p.id) ? Color.green : Color.gray.opacity(0.4))
+                            .frame(width: 7, height: 7)
+                    }
+                }
+                Text(preview)
+                    .font(.subheadline)
+                    .foregroundStyle((conv.unread ?? 0) > 0 ? Color.primary : Color.secondary)
+                    .lineLimit(1)
             }
             Spacer()
+            if (conv.unread ?? 0) > 0 {
+                Text("\((conv.unread ?? 0) > 99 ? "99+" : "\(conv.unread ?? 0)")")
+                    .font(.caption2.bold())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.red)
+                    .clipShape(Capsule())
+            }
         }
     }
 

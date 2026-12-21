@@ -1,5 +1,13 @@
 import Foundation
 import HealthKit
+import Security
+
+/// 运行时检查当前签名是否带有某个 entitlement（第三方重签若缺少能力，调用相关 API 前先降级，避免崩溃）
+func hasEntitlement(_ key: String) -> Bool {
+    guard let task = SecTaskCreateFromSelf(nil) else { return false }
+    let value = SecTaskCopyValueForEntitlement(task, key as CFString, nil)
+    return value != nil
+}
 
 // MARK: - JSON utils
 

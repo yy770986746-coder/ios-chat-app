@@ -11,6 +11,8 @@ final class ChatStore: ObservableObject {
     @Published var myId: Int?
     @Published var hiddenIds: Set<Int> = []
     @Published var activeConvId: Int?
+    @Published var onlineUserIds: Set<Int> = []
+    @Published var typingConvIds: Set<Int> = []
 
     private var token: String?
     private var socketTask: URLSessionWebSocketTask?
@@ -18,6 +20,21 @@ final class ChatStore: ObservableObject {
     private var reconnectTask: Task<Void, Never>?
     private var started = false
     private let decoder = JSONDecoder()
+    private var typingTimers: [Int: Task<Void, Never>] = [:]
+    private var lastTypingSent: [Int: Date] = [:]
+
+    var totalUnread: Int {
+        conversations.reduce(0) { $0 + max(0, $1.unread ?? 0) }
+    }
+
+    func isOnline(_ userId: Int?) -> Bool {
+        guard let userId else { return false }
+        return onlineUserIds.contains(userId)
+    }
+
+    func isTyping(_ convId: Int) -> Bool {
+        typingConvIds.contains(convId)
+    }
 
     func start(token: String, me: User?) {
         self.token = token
@@ -41,6 +58,11 @@ final class ChatStore: ObservableObject {
         messages = [:]
         hiddenIds = []
         activeConvId = nil
+        onlineUserIds = []
+        typingConvIds = []
+        for (_, t) in typingTimers { t.cancel() }
+        typingTimers = [:]
+        lastTypingSent = [:]
         lastError = nil
     }
 
@@ -109,6 +131,34 @@ final class ChatStore: ObservableObject {
                 hiddenIds.insert(mid)
                 messages[convId] = (messages[convId] ?? []).filter { $0.id != mid }
             }
+        case "message.read":
+            let convId = obj["conversation_id"] as? Int ?? -1
+            let readerId = obj["user_id"] as? Int ?? -1
+            let lastRead = obj["last_read"] as? Int ?? 0
+            if let idx = conversations.firstIndex(where: { $0.id == convId }) {
+                if readerId == myId {
+                    conversations[idx].myLastRead = max(conversations[idx].myLastRead ?? 0, lastRead)
+                    conversations[idx].unread = 0
+                } else {
+                    conversations[idx].peerLastRead = max(conversations[idx].peerLastRead ?? 0, lastRead)
+                }
+            }
+        case "presence":
+            if let uid = obj["user_id"] as? Int, let online = obj["online"] as? Bool {
+                if online { onlineUserIds.insert(uid) } else { onlineUserIds.remove(uid) }
+            }
+        case "typing":
+            let convId = obj["conversation_id"] as? Int ?? -1
+            let uid = obj["user_id"] as? Int ?? -1
+            if uid != myId && convId > 0 {
+                typingConvIds.insert(convId)
+                typingTimers[convId]?.cancel()
+                typingTimers[convId] = Task { [weak self] in
+                    try? await Task.sleep(nanoseconds: 4_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run { self?.typingConvIds.remove(convId) }
+                }
+            }
         default:
             break
         }
@@ -125,6 +175,11 @@ final class ChatStore: ObservableObject {
         }
         if let idx = conversations.firstIndex(where: { $0.id == msg.convId }) {
             conversations[idx].lastMessage = msg
+            if msg.senderId == myId {
+                conversations[idx].myLastRead = max(conversations[idx].myLastRead ?? 0, msg.seq)
+            } else if activeConvId != msg.convId {
+                conversations[idx].unread = (conversations[idx].unread ?? 0) + 1
+            }
             let conv = conversations.remove(at: idx)
             conversations.insert(conv, at: 0)
         } else {
@@ -154,6 +209,9 @@ final class ChatStore: ObservableObject {
     func loadConversations() async {
         do {
             conversations = try await APIClient.shared.conversations()
+            for c in conversations {
+                if let p = c.peer, p.online == true { onlineUserIds.insert(p.id) } else if let p = c.peer { onlineUserIds.remove(p.id) }
+            }
         } catch {
             lastError = error.localizedDescription
         }
@@ -253,6 +311,31 @@ final class ChatStore: ObservableObject {
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    // MARK: - Read receipts / typing
+
+    func markRead(_ convId: Int) {
+        guard let idx = conversations.firstIndex(where: { $0.id == convId }) else { return }
+        guard (conversations[idx].unread ?? 0) > 0 || (conversations[idx].myLastRead ?? 0) < (messages[convId]?.last?.seq ?? 0) else { return }
+        conversations[idx].unread = 0
+        conversations[idx].myLastRead = messages[convId]?.last?.seq ?? conversations[idx].myLastRead
+        Task {
+            do {
+                try await APIClient.shared.markRead(convId: convId)
+            } catch {
+                // silent retry on next open
+            }
+        }
+    }
+
+    func sendTyping(_ convId: Int) {
+        let now = Date()
+        if let last = lastTypingSent[convId], now.timeIntervalSince(last) < 2.0 { return }
+        lastTypingSent[convId] = now
+        guard let socketTask, connected else { return }
+        let payload = "{\"type\":\"typing\",\"conv_id\":\(convId)}"
+        socketTask.send(.string(payload)) { _ in }
     }
 
     func fileURL(_ mediaId: Int?) -> URL? {

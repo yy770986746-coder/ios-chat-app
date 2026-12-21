@@ -6,6 +6,8 @@ struct LoginView: View {
     @State private var username = ""
     @State private var password = ""
     @State private var displayName = ""
+    @State private var email = ""
+    @State private var phone = ""
 
     var body: some View {
         NavigationStack {
@@ -19,7 +21,7 @@ struct LoginView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
-                TextField("用户名（至少 3 位）", text: $username)
+                TextField(isRegister ? "用户名（至少 3 位）" : "用户名 / 邮箱 / 手机号", text: $username)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .textFieldStyle(.roundedBorder)
@@ -27,6 +29,14 @@ struct LoginView: View {
                     .textFieldStyle(.roundedBorder)
                 if isRegister {
                     TextField("昵称（可选）", text: $displayName)
+                        .textFieldStyle(.roundedBorder)
+                    TextField("邮箱（可选，用于登录）", text: $email)
+                        .keyboardType(.emailAddress)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .textFieldStyle(.roundedBorder)
+                    TextField("手机号（可选，用于登录）", text: $phone)
+                        .keyboardType(.phonePad)
                         .textFieldStyle(.roundedBorder)
                 }
                 if let e = session.errorText {
@@ -38,7 +48,7 @@ struct LoginView: View {
                 Button {
                     Task {
                         if isRegister {
-                            await session.register(username: username, password: password, displayName: displayName.isEmpty ? username : displayName)
+                            await session.register(username: username, password: password, displayName: displayName.isEmpty ? username : displayName, email: email, phone: phone)
                         } else {
                             await session.login(username: username, password: password)
                         }

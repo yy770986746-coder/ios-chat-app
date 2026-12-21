@@ -28,7 +28,12 @@ struct ChatView: View {
                 ScrollView {
                     LazyVStack(spacing: 8) {
                         ForEach(list) { m in
-                            MessageBubble(message: m, myId: myId)
+                            MessageBubble(
+                                message: m,
+                                myId: myId,
+                                isLastOwn: m.id == list.last(where: { $0.senderId == myId })?.id,
+                                peerLastRead: chat.conversations.first(where: { $0.id == conv.id })?.peerLastRead ?? 0
+                            )
                                 .id(m.id)
                         }
                     }
@@ -39,12 +44,22 @@ struct ChatView: View {
                     if let last = list.last {
                         withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
                     }
+                    chat.markRead(conv.id)
                 }
                 .onAppear {
                     if let last = list.last {
                         proxy.scrollTo(last.id, anchor: .bottom)
                     }
                 }
+            }
+            if chat.isTyping(conv.id) {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.mini)
+                    Text("对方正在输入…").font(.footnote).foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 2)
             }
             if recorder.isRecording {
                 HStack(spacing: 8) {
@@ -92,6 +107,9 @@ struct ChatView: View {
                 TextField("输入消息…", text: $text, axis: .vertical)
                     .lineLimit(1...4)
                     .textFieldStyle(.roundedBorder)
+                    .onChange(of: text) { _, newValue in
+                        if !newValue.isEmpty { chat.sendTyping(conv.id) }
+                    }
                 if sendingMedia || sendingLocation {
                     ProgressView()
                 }
@@ -106,11 +124,26 @@ struct ChatView: View {
             }
             .padding(10)
         }
-        .navigationTitle(conv.peer?.displayName ?? "聊天")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                HStack(spacing: 6) {
+                    Text(conv.peer?.displayName ?? "聊天").font(.headline)
+                    if let p = conv.peer {
+                        Circle()
+                            .fill(chat.isOnline(p.id) ? Color.green : Color.gray.opacity(0.5))
+                            .frame(width: 8, height: 8)
+                        Text(chat.isOnline(p.id) ? "在线" : "离线")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
         .task {
             chat.activeConvId = conv.id
             await chat.loadMessages(convId: conv.id)
+            chat.markRead(conv.id)
         }
         .onDisappear {
             chat.activeConvId = nil
@@ -197,6 +230,8 @@ struct ChatView: View {
 struct MessageBubble: View {
     let message: Message
     let myId: Int
+    var isLastOwn: Bool = false
+    var peerLastRead: Int = 0
     @EnvironmentObject var chat: ChatStore
 
     var body: some View {
@@ -271,7 +306,14 @@ struct MessageBubble: View {
             default:
                 Text(message.content).textSelection(.enabled)
             }
-            Text(timeText).font(.caption2).opacity(0.7)
+            HStack(spacing: 4) {
+                Text(timeText).font(.caption2).opacity(0.7)
+                if message.senderId == myId && isLastOwn && message.deleteScope != "everyone" {
+                    Text(message.seq <= peerLastRead ? "已读" : "未读")
+                        .font(.caption2)
+                        .opacity(0.8)
+                }
+            }
         }
         .padding(10)
         .background(message.senderId == myId ? Color.accentColor.opacity(0.85) : Color.gray.opacity(0.18))

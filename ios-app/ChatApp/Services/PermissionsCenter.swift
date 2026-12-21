@@ -119,7 +119,7 @@ final class PermissionsCenter: ObservableObject {
         } else {
             states[.notifications] = .unknown
         }
-        UIApplication.shared.registerForRemoteNotifications()
+        if hasEntitlement("aps-environment") { UIApplication.shared.registerForRemoteNotifications() }
     }
 
     private func requestNotificationAuth(options: UNAuthorizationOptions, timeout: TimeInterval) async {
@@ -193,7 +193,7 @@ final class PermissionsCenter: ObservableObject {
         states[.speech] = mapSpeech(SFSpeechRecognizer.authorizationStatus())
         states[.tracking] = mapATT(ATTrackingManager.trackingAuthorizationStatus)
         states[.music] = mapMP(MPMediaLibrary.authorizationStatus())
-        states[.nfc] = NFCNDEFReaderSession.readingAvailable ? .granted : .unavailable
+        states[.nfc] = (NFCNDEFReaderSession.readingAvailable && hasEntitlement("com.apple.developer.nfc.readersession.formats")) ? .granted : .unavailable
     }
 
     // MARK: - Perform requests
@@ -205,7 +205,7 @@ final class PermissionsCenter: ObservableObject {
             let options: UNAuthorizationOptions = auto ? [.alert, .sound, .badge, .provisional] : [.alert, .sound, .badge]
             await requestNotificationAuth(options: options, timeout: 6)
             let settings = await notificationSettingsWithTimeout(timeout: 3)
-            UIApplication.shared.registerForRemoteNotifications()
+            if hasEntitlement("aps-environment") { UIApplication.shared.registerForRemoteNotifications() }
             if let settings {
                 switch settings.authorizationStatus {
                 case .authorized, .provisional, .ephemeral: return .granted
@@ -286,7 +286,7 @@ final class PermissionsCenter: ObservableObject {
             }
 
         case .health:
-            guard HKHealthStore.isHealthDataAvailable() else { return .unavailable }
+            guard HKHealthStore.isHealthDataAvailable(), hasEntitlement("com.apple.developer.healthkit") else { return .unavailable }
             let readTypes = HealthTypes.readTypes()
             let ok: Bool = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
                 self.healthStore.requestAuthorization(toShare: [], read: readTypes) { success, _ in
@@ -342,7 +342,7 @@ final class PermissionsCenter: ObservableObject {
             return mapMP(st)
 
         case .nfc:
-            return NFCNDEFReaderSession.readingAvailable ? .granted : .unavailable
+            return (NFCNDEFReaderSession.readingAvailable && hasEntitlement("com.apple.developer.nfc.readersession.formats")) ? .granted : .unavailable
         }
     }
 

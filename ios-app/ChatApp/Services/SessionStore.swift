@@ -32,11 +32,11 @@ final class SessionStore: ObservableObject {
         isWorking = false
     }
 
-    func register(username: String, password: String, displayName: String) async {
+    func register(username: String, password: String, displayName: String, email: String = "", phone: String = "") async {
         isWorking = true
         errorText = nil
         do {
-            let r = try await APIClient.shared.register(username: username, password: password, displayName: displayName)
+            let r = try await APIClient.shared.register(username: username, password: password, displayName: displayName, email: email, phone: phone)
             apply(r)
         } catch {
             errorText = error.localizedDescription
@@ -60,5 +60,12 @@ final class SessionStore: ObservableObject {
         APIClient.shared.token = nil
         UserDefaults.standard.removeObject(forKey: "auth_token")
         UserDefaults.standard.removeObject(forKey: "auth_user")
+    }
+
+    func updateUser(_ u: User) {
+        user = u
+        if let d = try? JSONEncoder().encode(u) {
+            UserDefaults.standard.set(d, forKey: "auth_user")
+        }
     }
 }

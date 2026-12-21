@@ -5,9 +5,12 @@ struct User: Codable, Identifiable, Hashable {
     let username: String
     let displayName: String
     let role: String
+    var email: String?
+    var phone: String?
+    var online: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, username, role
+        case id, username, role, email, phone, online
         case displayName = "display_name"
     }
 }
@@ -44,12 +47,18 @@ struct Conversation: Codable, Identifiable, Hashable {
     let id: Int
     let userA: Int
     let userB: Int
-    let peer: User?
+    var peer: User?
     var lastMessage: Message?
     let createdAt: Int
+    var myLastRead: Int?
+    var peerLastRead: Int?
+    var unread: Int?
 
     enum CodingKeys: String, CodingKey {
         case id, peer
+        case myLastRead = "my_last_read"
+        case peerLastRead = "peer_last_read"
+        case unread
         case userA = "user_a"
         case userB = "user_b"
         case lastMessage = "last_message"
