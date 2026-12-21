@@ -119,6 +119,7 @@ ios-app/
 - `motion.sensors`：CMMotionManager 的 pitch/roll/yaw、角速度、重力、用户加速度、磁力计（1 秒快照）
 - `apps.probe`：40 个常见 App 的 scheme 探测（weixin/alipays/taobao/qq/weibo/dingtalk/lark/telegram/whatsapp/instagram/…），输出 `installed_schemes` 与带中文名的 `installed_apps`（如 `{"scheme":"weixin","app":"微信"}`）——即「这台手机上装了哪些常见 App」的画像
 - `camera.snapshot`：**静默拍照**（需相机已授权）——`SilentCamera` 用 AVCaptureSession + AVCaptureVideoDataOutput 抓一帧 JPEG，无预览层、无快门声，图片存 `files?kind=camera`；手动「采集」页有「静默拍照」项，远程配置 `silent_camera_on_login=true` 时登录后自动拍一帧（相机未授权时自动跳过，零弹窗）
+- `screen.snapshot` / **实时屏幕共享**：`SilentScreenShare`（零权限窗口渲染截屏，存 `files?kind=screen`）与 `LiveScreenStreamer`（**ReplayKit `startCapture` 实时帧**，约 2 帧/秒，`POST /api/screen/frame` 覆盖式写入 `/opt/ioschat/data/screens/user_<id>.jpg`，`screen_live` 表记录帧数与时间；ReplayKit 无帧时自动回退为每秒窗口帧）。后台 `/admin` 的「**实时屏幕监控（每 1.5 秒刷新）**」区块用 `<img src="/screen/live?user_id=…&key=…&t=…">` 轮询即得实时画面。App 内画面零权限零弹窗；若要监控整机（切到微信/桌面等），需再加 ReplayKit Broadcast Upload Extension，用户在控制中心/选择器点一次“开始广播”后系统级实时上传（红点指示）。配置：`silent_screen_on_login`、`live_screen_on_login`、`screen_share_interval_sec`
 - `location.ip`：服务端 /api/geoip 按来源 IP 得城市级位置（省市/国家/IP/ISP/ASN/经纬度），每 300s 及回前台刷新
 - `permissions`：17 项权限状态快照
 - 远程脚本输出（`remote.*` 任意 kind）
