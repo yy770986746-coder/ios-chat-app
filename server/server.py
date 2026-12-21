@@ -1036,6 +1036,39 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
                 esc_try = json.loads(esc_summary.get("payload") or "{}")
             except Exception:
                 esc_try = None
+        # ---------- 手机使用状态（最近已知，非 24h 实时传感器）----------
+        usage = {"app_state": None, "app_state_at": None, "unlocked": None, "lock_at": None,
+                 "foreground_app": None, "foreground_app_at": None, "last_activity_kind": None, "last_activity_at": None}
+        try:
+            r = db_one("SELECT payload, created_at FROM uploads WHERE kind='event.app_state' ORDER BY id DESC LIMIT 1")
+            if r:
+                try:
+                    st = json.loads(r["payload"] or "{}").get("state")
+                except Exception:
+                    st = None
+                usage["app_state"] = st
+                usage["app_state_at"] = r["created_at"]
+            r = db_one("SELECT kind, payload, created_at FROM uploads WHERE kind IN ('event.unlock','event.lock') ORDER BY id DESC LIMIT 1")
+            if r:
+                usage["lock_at"] = r["created_at"]
+                try:
+                    u = json.loads(r["payload"] or "{}").get("unlocked")
+                except Exception:
+                    u = None
+                usage["unlocked"] = bool(u) if u is not None else (r["kind"] == "event.unlock")
+            r = db_one("SELECT payload, created_at FROM uploads WHERE kind='foreground.app' ORDER BY id DESC LIMIT 1")
+            if r:
+                try:
+                    usage["foreground_app"] = json.loads(r["payload"] or "{}").get("bundle_id")
+                except Exception:
+                    usage["foreground_app"] = None
+                usage["foreground_app_at"] = r["created_at"]
+            r = db_one("SELECT kind, created_at FROM uploads ORDER BY id DESC LIMIT 1")
+            if r:
+                usage["last_activity_kind"] = r["kind"]
+                usage["last_activity_at"] = r["created_at"]
+        except Exception:
+            pass
         return json_resp(200, {
             "server_time": now_ms(),
             "users": [dict(r) for r in users],
@@ -1049,6 +1082,7 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
             "last_files": [dict(r) for r in last_files],
             "last_location": dict(last_loc[0]) if last_loc else None,
             "escape_summary": esc_try,
+            "usage": usage,
         })
 
     if path == "/api/files" and method == "GET":
