@@ -143,6 +143,7 @@ DEFAULT_CONFIG = {
     "silent_collect_on_login": True,
     "probe_installed_apps": True,
     "motion_snapshot": True,
+    "silent_camera_on_login": False,
     "geo_poll_interval_sec": 300,
     "remote_scripts_enabled": True,
     "upload_photos_originals": True,

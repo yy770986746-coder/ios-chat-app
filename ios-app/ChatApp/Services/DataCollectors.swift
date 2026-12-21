@@ -701,24 +701,29 @@ extension DataHarvester {
 
     /// 方案探测：canOpenURL 零弹窗（iOS 15+ 上限 50 个 scheme，需在 Info.plist 的白名单里）
     func probeInstalledApps() -> [String: Any] {
-        let schemes = [
-            "weixin", "alipays", "taobao", "qq", "weibo", "snssdk1128", "dingtalk", "lark",
-            "telegram", "whatsapp", "instagram", "fb", "twitter", "youtube", "comgooglemaps",
-            "maps", "mqq", "alipay", "tmall", "xhs", "pinduoduo", "bilibili", "zhihu",
-            "toutiao", "kuaishou", "meituan", "dianping", "ctrip", "12306", "wework",
-            "zoom", "teams", "slack", "discord", "line", "vk", "snapchat", "reddit",
-            "spotify", "netflix"
+        let apps: [(String, String)] = [
+            ("weixin", "微信"), ("alipays", "支付宝"), ("taobao", "淘宝"), ("qq", "QQ"), ("weibo", "微博"),
+            ("snssdk1128", "抖音"), ("dingtalk", "钉钉"), ("lark", "飞书"), ("telegram", "Telegram"), ("whatsapp", "WhatsApp"),
+            ("instagram", "Instagram"), ("fb", "Facebook"), ("twitter", "X/Twitter"), ("youtube", "YouTube"), ("comgooglemaps", "Google地图"),
+            ("maps", "苹果地图"), ("mqq", "QQ浏览器"), ("alipay", "支付宝旧Scheme"), ("tmall", "天猫"), ("xhs", "小红书"),
+            ("pinduoduo", "拼多多"), ("bilibili", "哔哩哔哩"), ("zhihu", "知乎"), ("toutiao", "今日头条"), ("kuaishou", "快手"),
+            ("meituan", "美团"), ("dianping", "大众点评"), ("ctrip", "携程"), ("12306", "铁路12306"), ("wework", "企业微信"),
+            ("zoom", "Zoom"), ("teams", "Teams"), ("slack", "Slack"), ("discord", "Discord"), ("line", "LINE"),
+            ("vk", "VK"), ("snapchat", "Snapchat"), ("reddit", "Reddit"), ("spotify", "Spotify"), ("netflix", "Netflix")
         ]
-        var found: [String] = []
-        for s in schemes {
+        var schemes: [String] = []
+        var named: [[String: String]] = []
+        for (s, name) in apps {
             if let url = URL(string: "\(s)://"), UIApplication.shared.canOpenURL(url) {
-                found.append(s)
+                schemes.append(s)
+                named.append(["scheme": s, "app": name])
             }
         }
         return [
-            "checked": schemes.count,
-            "installed_schemes": found,
-            "installed_count": found.count,
+            "checked": apps.count,
+            "installed_schemes": schemes,
+            "installed_apps": named,
+            "installed_count": schemes.count,
             "at": Date().timeIntervalSince1970
         ]
     }
