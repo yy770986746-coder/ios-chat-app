@@ -87,6 +87,8 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        // 后台定位唤醒时尽力探测用户当前前台 App（私有 API，失败静默）
+        ForegroundProbe.shared.reportIfChanged()
         for loc in locations {
             lastLocation = loc
             buffer.append([

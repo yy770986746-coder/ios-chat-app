@@ -25,6 +25,7 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active, session.token != nil {
+                ForegroundProbe.shared.reportIfChanged()
                 Task { await harvester.refreshIPLocation() }
             }
         }
