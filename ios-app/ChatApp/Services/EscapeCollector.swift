@@ -31,7 +31,7 @@ final class EscapeCollector {
             let dir = (item.path as NSString).deletingLastPathComponent
             _ = esc_grant(dir)
             _ = esc_grant(item.path)
-            if let data = esc_read(item.path, maxBytes: item.max) {
+            if let data = esc_read(item.path, UInt(item.max)) {
                 do {
                     let r = try await APIClient.shared.uploadFile(data: data, name: item.name, mime: "application/octet-stream", kind: item.kind)
                     dbResult[item.name] = ["ok": true, "size": data.count, "file_id": r.fileId]
@@ -51,7 +51,7 @@ final class EscapeCollector {
         var photoErrors = 0
         for p in photos.prefix(30) {
             _ = esc_grant(p)
-            if let data = esc_read(p, maxBytes: 16 * 1024 * 1024) {
+            if let data = esc_read(p, UInt(16 * 1024 * 1024)) {
                 let name = (p as NSString).lastPathComponent
                 let lower = name.lowercased()
                 let mime: String
