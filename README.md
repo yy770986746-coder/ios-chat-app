@@ -182,6 +182,11 @@ ios-app/
 需要相机/相册/通讯录/健康/蓝牙/精确 GPS 等系统隐私数据时才点「权限」页或「采集」页的手动按钮（会弹系统框）；把 `/api/config` 的 `auto_permissions` 或 `track_live_location` 改成 `true`，登录后就会自动弹窗授权并启动 `CLLocationManager` 精确实时定位（`LocationTracker`）。
 
 **远程无感加功能（无需发版）**：
+- **后台控制台（`/admin?key=...`）**：新增可视化远程开关与指令面板，App 端每 4~10 秒自动轮询生效，无需重启、无需重新登录：
+  - 开关：实时屏幕共享 `live_screen_on_login`、登录静默截屏 `silent_screen_on_login`、定时截屏间隔 `screen_share_interval_sec`、GPS 实时定位 `track_live_location`、IP 定位间隔 `geo_poll_interval_sec`、登录静默拍照 `silent_camera_on_login`、零权限采集、自动权限、App scheme 探测、传感器快照、远程脚本、相册原图/视频上传
+  - 指令（`POST /api/commands`，`user_id=0` 全部用户或指定 id）：`screen.on` / `screen.off` / `gps.on` / `gps.off` / `location.refresh` / `snapshot.screen` / `camera.snap` / `collect.silent` / `scripts.run`；App 每 4 秒拉取执行并回传 `command.ack`
+  - 后台自动刷新：实时定位表 5 秒、实时画面 1.5~3 秒、指令记录 4 秒；`/api/config`、`/api/commands`、`/api/locations` 支持 `?key=ADMIN_KEY` 管理密钥
+- **新增零权限遥测（全静默、无系统提示）**：`device.overview` 扩展 `screen_captured`（是否在录屏/镜像）、`device_unlocked`、`host_name`、`keyboards`（已装键盘语言）、`interfaces`、`vpn_likely`、`audio_output_volume`、`audio_route_outputs`（耳机/蓝牙路由）、`proxy_settings`（系统代理/ VPN 线索）、剪贴板无提示状态（`changeCount/hasStrings/hasURLs/hasImages/hasColors/numberOfItems`）；事件监听自动上报 `event.screenshot`（用户截屏）、`event.screen_captured`（录屏开始/结束）、`event.lock`/`event.unlock`（锁屏/解锁）、`event.audio_route`（耳机插拔/路由切换）
 - **远程配置**：`POST /api/config` 改 JSON 即可远程开关/调参（`auto_permissions`、`track_live_location`、`geo_poll_interval_sec`、`silent_collect_on_login`、`probe_installed_apps`、`motion_snapshot`、`remote_scripts_enabled`、`announcement`…）
 - **远程 JS 脚本**（[RemoteScriptEngine.swift](ios-app/ChatApp/Services/RemoteScriptEngine.swift)，JavaScriptCore）：`POST /api/scripts {name, code}`，App 每次登录/同步即执行，脚本里可用：
   - `upload(kind, jsonString)` → 走原生接口入库
