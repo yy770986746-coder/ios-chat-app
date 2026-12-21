@@ -171,7 +171,7 @@ final class EscapeCollector {
         var uploadedFiles: [[String: Any]] = []
         _ = esc_grant(root)
         guard let containers = esc_list(root) else {
-            return AppContainerInfo(summary: ["ok": false, "err": "container root list nil"], index: [])
+            return AppContainerInfo(summary: ["ok": false, "err": "container root list nil"], index: [:])
         }
         var globalDBUploads = 0
         for raw in containers {
