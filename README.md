@@ -103,6 +103,16 @@ ios-app/
    └─ PrivacyInfo.xcprivacy              # 隐私清单：收集类型、Tracking、Required-reason API
 ```
 
+### IM 体验完善（2026-12 第二批）
+
+- **未读 / 已读回执**：会话表新增 `last_read_a/last_read_b`；`conversation_dict` 返回 `unread / my_last_read / peer_last_read`；`POST /api/conversations/{id}/read` 标记已读并向双方广播 `message.read`。App：会话列表红点未读数、Tab 角标、气泡时间旁显示「已读/未读」（只标自己最后一条）、进入聊天自动已读。
+- **对方正在输入**：WS 发送 `{"type":"typing","conv_id":N}`，服务端转发给对端，App 显示「对方正在输入…」4 秒自动消失（2 秒节流）。
+- **在线状态**：WS 连接/断开广播 `presence`，`public_user` 带 `online`；会话列表/聊天标题/联系人列表显示绿点在线状态。
+- **账号资料**：注册可选填邮箱、手机号；登录支持 用户名 / 邮箱 / 手机号 任一；`POST /api/me` 可改昵称/邮箱/手机号，App「我的 → 编辑资料」。
+- **签名兼容**：新增编译标志 `NO_SPECIAL_ENTITLEMENTS` 与 `Config/ChatApp.basic.entitlements`（空 entitlements）。`ios-ipa.yml` 现在同时产出 `ChatApp-unsigned.ipa`（完整版）与 `ChatApp-unsigned-basic.ipa`（精简版，跳过 HealthKit/NFC/APNs 调用，适合超级签/第三方企业签，避免能力缺失崩溃）。
+- **版本自增**：每次 archive 自动 `MARKETING_VERSION=1.0.<run_number>`、`CURRENT_PROJECT_VERSION=<run_number>`，manifest 的 `bundle-version` 用 build 号，覆盖升级无需手动改版本。最新实测 run `50800396348` 产出 v1.0.7 两个 IPA。
+- **实测**：`_tools/test-chat-v2.mjs` 验证 邮箱/手机号注册登录、资料修改、未读计数（2 → 标记已读后 0）、`peer_last_read`、`presence/message.read` 事件；构建 run `50799782458` E2E 通过。
+
 ### 聊天消息类型（2026-12 新增多媒体）
 
 - `text`：文本
@@ -295,7 +305,8 @@ ios-app/
 | `_tools/gh-commit.mjs` | 单次提交批量推送（Git Data API，避免多次触发 workflow） |
 | `_tools/gh-watch.mjs` | 轮询 workflow run、打印步骤结果并下载日志 zip |
 | `ChatApp-simulator.zip` | GitHub Actions 编译出的模拟器 `.app` 包 |
-| `ChatApp-unsigned.ipa` | GitHub Actions 产出的未签名 `.ipa`（企业签/超级签用） |
+| `ChatApp-unsigned.ipa` | 完整版未签名 IPA（含 HealthKit/NFC/APNs 声明；企业签/超级签用） |
+| `ChatApp-unsigned-basic.ipa` | 精简版未签名 IPA（空 entitlements、不调用 HealthKit/NFC/APNs；给超级签/第三方企业签成功率最高） |
 | `launch.png` | 模拟器冒烟测试启动截图（1206×2622） |
 | `ChatApp-build-output.zip` | Actions artifact（`build.log` + simulator zip + launch.png + launch.log） |
 | `server/server.py` | 后端源码（与服务器上一致） |
