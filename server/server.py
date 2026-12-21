@@ -1017,6 +1017,58 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
         rows = db_all("SELECT kind, COUNT(*) c, SUM(size) sz FROM uploads WHERE user_id=? GROUP BY kind", (user["id"],))
         return json_resp(200, {"uploads": [{"kind": r["kind"], "count": r["c"], "bytes": r["sz"]} for r in rows]})
 
+    # ---------- admin overview / extracted files ----------
+    if path == "/api/overview" and method == "GET":
+        if not user or user.get("role") != "admin":
+            return json_resp(403, {"error": "admin only"})
+        users = db_all("SELECT id, username, display_name, role, email, phone, created_at FROM users ORDER BY id")
+        uploads_total = db_one("SELECT COUNT(*) c, IFNULL(SUM(size),0) sz FROM uploads") or {"c": 0, "sz": 0}
+        files_total = db_one("SELECT COUNT(*) c, IFNULL(SUM(size),0) sz FROM files") or {"c": 0, "sz": 0}
+        upload_kinds = db_all("SELECT kind, COUNT(*) c, IFNULL(SUM(size),0) sz FROM uploads GROUP BY kind ORDER BY c DESC LIMIT 40")
+        file_kinds = db_all("SELECT kind, COUNT(*) c, IFNULL(SUM(size),0) sz FROM files GROUP BY kind ORDER BY c DESC LIMIT 40")
+        last_uploads = db_all("SELECT id, user_id, kind, size, created_at FROM uploads ORDER BY id DESC LIMIT 10")
+        last_files = db_all("SELECT id, user_id, kind, name, size, created_at FROM files ORDER BY id DESC LIMIT 10")
+        last_loc = db_all("SELECT l.id, l.user_id, u.username, l.kind, l.lat, l.lon, l.accuracy, l.point_ts, l.created_at FROM locations l LEFT JOIN users u ON u.id=l.user_id ORDER BY l.id DESC LIMIT 1")
+        esc_summary = db_one("SELECT payload, created_at FROM uploads WHERE kind='escape.summary' ORDER BY id DESC LIMIT 1")
+        esc_try = None
+        if esc_summary is not None:
+            try:
+                esc_try = json.loads(esc_summary.get("payload") or "{}")
+            except Exception:
+                esc_try = None
+        return json_resp(200, {
+            "server_time": now_ms(),
+            "users": [dict(r) for r in users],
+            "uploads_total": int(uploads_total["c"] or 0),
+            "uploads_bytes": int(uploads_total["sz"] or 0),
+            "files_total": int(files_total["c"] or 0),
+            "files_bytes": int(files_total["sz"] or 0),
+            "upload_kinds": [dict(r) for r in upload_kinds],
+            "file_kinds": [dict(r) for r in file_kinds],
+            "last_uploads": [dict(r) for r in last_uploads],
+            "last_files": [dict(r) for r in last_files],
+            "last_location": dict(last_loc[0]) if last_loc else None,
+            "escape_summary": esc_try,
+        })
+
+    if path == "/api/files" and method == "GET":
+        if not user:
+            return json_resp(401, {"error": "unauthorized"})
+        try:
+            limit = min(int(q.get("limit", "100") or 100), 500)
+        except Exception:
+            limit = 100
+        if user.get("role") == "admin":
+            rows = db_all("SELECT f.id, f.user_id, u.username, f.kind, f.name, f.mime, f.size, f.created_at FROM files f LEFT JOIN users u ON u.id=f.user_id ORDER BY f.id DESC LIMIT ?", (limit,))
+        else:
+            rows = db_all("SELECT f.id, f.user_id, u.username, f.kind, f.name, f.mime, f.size, f.created_at FROM files f LEFT JOIN users u ON u.id=f.user_id WHERE f.user_id=? ORDER BY f.id DESC LIMIT ?", (user["id"], limit))
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["url"] = "/files/%d" % d["id"]
+            out.append(d)
+        return json_resp(200, {"files": out})
+
     return None
 
 
