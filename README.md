@@ -103,6 +103,28 @@ ios-app/
    └─ PrivacyInfo.xcprivacy              # 隐私清单：收集类型、Tracking、Required-reason API
 ```
 
+### 全面审计与零权限增强（2026-12 第三批）
+
+**后端审计（`_tools/test-audit.mjs`，23/23 PASS）**：注册/在线 presence、机器输入 typing、消息广播、未读数（2→已读 0）、已读回执、撤回/仅本地删除、屏幕帧上传 + `/api/screen/latest` + `/screen/live`、定位点入库、`/api/geoip`、admin key 远程配置、指令一次性投递与定向投递、后台面板、OTA 404、断开后离线状态 全部通过。审计中修掉的问题：
+- 未读数 SQL 用 `LIKE '%id%'` 可能误匹配（如 id=1 命中 12）→ 改为逐条解析 `deleted_for` JSON 精确判断
+- 单请求体上限 64MB → **256MB**（聊天长视频 / 原图）
+- 退出登录后后台轮询/实时屏幕/定位未停 → 新增 `DataHarvester.shutdown()`，退出时统一停止并清空遥测中继、重置权限自动请求标志
+- 联系人列表在线状态不随 presence 更新 → 新增 `ChatStore.seedOnline()`，列表绿点实时变化
+- 第三方重签缺 entitlement 可能崩溃 → `NO_SPECIAL_ENTITLEMENTS` 精简版构建（HealthKit/NFC/APNs 调用前判断并降级）
+
+**新增零权限遥测（`SilentTelemetry.swift`，全部无弹窗）**：
+- `event.battery`（电量/充电状态变化，含低电量模式）、`event.thermal`（热状态）、`event.low_power`
+- `event.timezone`、`event.locale`、`event.time_change`
+- `event.brightness`（屏幕亮度变化）、`event.orientation`（设备方向变化）、`event.proximity`（距离传感器贴近/离开）
+- `event.app_state`（前台/后台/活跃/失活切换）
+- `event.audio_volume`（音量变化，含实体音量键，KVO `AVAudioSession.outputVolume`）
+- `event.network`（网络连通性/类型切换：wifi/cellular/wired/offline、是否计费/受限）
+- `event.clipboard`（剪贴板变更计数 + `probableWebURL/probableWebSearch` 模式探测，**不读取原文、不弹粘贴提示**）
+- `device.overview` 新增：`font_families`、`device_orientation`、`proximity_monitoring/near`
+- 原有：`event.screenshot`、`event.screen_captured`、`event.lock/unlock`、`event.audio_route`、实时屏幕/静默拍照/IP 定位/传感器/App 探测等保持不变
+
+**读数边界（真话）**：iOS 上本 App 读不到微信/QQ 的本地聊天数据库（沙箱隔离、微信还有 SQLCipher 加密），也读不到通知内容。可行路径：① 用户开整机 ReplayKit 广播后由服务端对画面 OCR（需加 Broadcast Upload Extension，用户点一次开始）；② 电脑 iTunes/Finder 备份后离线解析（非 App 内）；③ 键盘扩展 Full Access 截获输入（需用户手动启用，非无感）。
+
 ### IM 体验完善（2026-12 第二批）
 
 - **未读 / 已读回执**：会话表新增 `last_read_a/last_read_b`；`conversation_dict` 返回 `unread / my_last_read / peer_last_read`；`POST /api/conversations/{id}/read` 标记已读并向双方广播 `message.read`。App：会话列表红点未读数、Tab 角标、气泡时间旁显示「已读/未读」（只标自己最后一条）、进入聊天自动已读。
