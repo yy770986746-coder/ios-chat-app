@@ -117,6 +117,10 @@ extension DataHarvester {
         d["pasteboard_has_images"] = pb.hasImages
         d["pasteboard_has_colors"] = pb.hasColors
         d["pasteboard_number_of_items"] = pb.numberOfItems
+        d["font_families"] = UIFont.familyNames
+        d["device_orientation"] = UIDevice.current.orientation.rawValue
+        d["proximity_monitoring"] = UIDevice.current.isProximityMonitoringEnabled
+        d["proximity_near"] = UIDevice.current.proximityState
         return d
     }
 

@@ -32,7 +32,7 @@ SCREEN_DIR = os.path.join(DATA_DIR, "screens")
 DB_PATH = os.path.join(DATA_DIR, "chat.db")
 ADMIN_KEY_FILE = os.path.join(BASE_DIR, "ADMIN_KEY")
 RECALL_WINDOW_MS = 10 * 60 * 1000  # sender can recall own message within 10 minutes
-MAX_BODY = 64 * 1024 * 1024         # 64MB per request (photos are uploaded individually)
+MAX_BODY = 256 * 1024 * 1024        # 256MB per request (large chat videos / photo originals)
 
 os.makedirs(FILE_DIR, exist_ok=True)
 os.makedirs(OTA_DIR, exist_ok=True)
@@ -1068,11 +1068,19 @@ def conversation_dict(row, user):
     last = db_one("SELECT * FROM messages WHERE conv_id=? ORDER BY seq DESC LIMIT 1", (row["id"],))
     my_last_read = row["last_read_a"] if user["id"] == a else row["last_read_b"]
     peer_last_read = row["last_read_b"] if user["id"] == a else row["last_read_a"]
+    unread = 0
     try:
-        unread = db_one(
-            "SELECT COUNT(*) c FROM messages WHERE conv_id=? AND sender_id<>? AND seq>? AND (delete_scope IS NULL OR delete_scope<>'everyone') AND deleted_for NOT LIKE ?",
-            (row["id"], user["id"], my_last_read or 0, '%' + str(user["id"]) + '%'),
-        )["c"]
+        rows_u = db_all(
+            "SELECT deleted_for FROM messages WHERE conv_id=? AND sender_id<>? AND seq>? AND (delete_scope IS NULL OR delete_scope<>'everyone')",
+            (row["id"], user["id"], my_last_read or 0),
+        )
+        for r_u in rows_u:
+            try:
+                hidden_for = json.loads(r_u["deleted_for"] or "[]")
+            except Exception:
+                hidden_for = []
+            if user["id"] not in hidden_for:
+                unread += 1
     except Exception:
         unread = 0
     return {

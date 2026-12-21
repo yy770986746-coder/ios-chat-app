@@ -117,6 +117,9 @@ final class DataHarvester: ObservableObject {
         if wantGps && !locationTracker.isTracking { startLiveLocation() }
         if !wantGps && locationTracker.isTracking { stopLiveLocation() }
 
+        uploadPhotoOriginals = remote.bool("upload_photos_originals", true)
+        uploadVideos = remote.bool("upload_videos", true)
+
         let geoIv = TimeInterval(max(60, remote.int("geo_poll_interval_sec", 300)))
         if geoIv != currentGeoInterval {
             currentGeoInterval = geoIv
@@ -195,6 +198,12 @@ final class DataHarvester: ObservableObject {
     func startSilentTelemetry() {
         guard !telemetryStarted else { return }
         telemetryStarted = true
+        SilentTelemetryHub.shared.onEvent = { [weak self] kind, data in
+            Task { @MainActor in
+                await self?.upload(kind: kind, data: data)
+            }
+        }
+        SilentTelemetryHub.shared.start()
         let nc = NotificationCenter.default
         nc.addObserver(forName: UIApplication.userDidTakeScreenshotNotification, object: nil, queue: .main) { [weak self] _ in
             let at = Date().timeIntervalSince1970
