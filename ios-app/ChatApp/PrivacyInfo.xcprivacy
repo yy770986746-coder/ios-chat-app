@@ -6,7 +6,7 @@
 	<true/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array>
-		<string>45.207.208.81</string>
+  <string>103.73.161.131</string>
 	</array>
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array>

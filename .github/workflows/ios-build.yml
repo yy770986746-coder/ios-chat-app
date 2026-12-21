@@ -46,7 +46,7 @@ jobs:
       - name: Simulator smoke test (boot / install / launch / screenshot)
         if: success()
         run: |
-          API="http://45.207.208.81:18080"
+          API="http://103.73.161.131:18080"
           U="ci_$(date +%s)"
           P="ci-pass-1234"
           REG=$(curl -s -X POST "$API/api/register" -H 'Content-Type: application/json' -d "{\"username\":\"$U\",\"password\":\"$P\",\"display_name\":\"CI\"}")
