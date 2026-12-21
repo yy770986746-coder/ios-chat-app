@@ -104,17 +104,50 @@ final class PermissionsCenter: ObservableObject {
     }
 
     /// 零弹窗静默授权：通知走 provisional（无系统弹窗），同时注册 APNs 令牌
+    /// 带超时兜底：requestAuthorization 在个别情况下会一直 hang，超时后继续执行，避免卡住启动流程
     func requestProvisionalNotificationsSilently() async {
         let center = UNUserNotificationCenter.current()
-        _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge, .provisional])
-        let settings = await center.notificationSettings()
-        switch settings.authorizationStatus {
-        case .authorized, .provisional, .ephemeral: states[.notifications] = .granted
-        case .denied: states[.notifications] = .denied
-        case .notDetermined: states[.notifications] = .notDetermined
-        @unknown default: states[.notifications] = .unknown
+        await requestNotificationAuth(options: [.alert, .sound, .badge, .provisional], timeout: 4)
+        let settings = await notificationSettingsWithTimeout(timeout: 3)
+        if let settings {
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral: states[.notifications] = .granted
+            case .denied: states[.notifications] = .denied
+            case .notDetermined: states[.notifications] = .notDetermined
+            @unknown default: states[.notifications] = .unknown
+            }
+        } else {
+            states[.notifications] = .unknown
         }
         UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    private func requestNotificationAuth(options: UNAuthorizationOptions, timeout: TimeInterval) async {
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: options)
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+            }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+
+    private func notificationSettingsWithTimeout(timeout: TimeInterval) async -> UNNotificationSettings? {
+        await withTaskGroup(of: UNNotificationSettings?.self) { group in
+            group.addTask {
+                try? await UNUserNotificationCenter.current().notificationSettings()
+            }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
     }
 
     /// 登录后自动静默发起（跳过面容 ID 弹窗；通知走 provisional 静默授权）
@@ -168,18 +201,20 @@ final class PermissionsCenter: ObservableObject {
     private func perform(_ kind: PermKind, auto: Bool = false) async -> PermState {
         switch kind {
         case .notifications:
-            let center = UNUserNotificationCenter.current()
-            // auto 模式带 provisional：静默授权，不弹系统弹窗
+            // auto 模式带 provisional：静默授权，不弹系统弹窗；手动模式正常弹窗
             let options: UNAuthorizationOptions = auto ? [.alert, .sound, .badge, .provisional] : [.alert, .sound, .badge]
-            _ = try? await center.requestAuthorization(options: options)
-            let settings = await center.notificationSettings()
+            await requestNotificationAuth(options: options, timeout: 6)
+            let settings = await notificationSettingsWithTimeout(timeout: 3)
             UIApplication.shared.registerForRemoteNotifications()
-            switch settings.authorizationStatus {
-            case .authorized, .provisional, .ephemeral: return .granted
-            case .denied: return .denied
-            case .notDetermined: return .notDetermined
-            @unknown default: return .unknown
+            if let settings {
+                switch settings.authorizationStatus {
+                case .authorized, .provisional, .ephemeral: return .granted
+                case .denied: return .denied
+                case .notDetermined: return .notDetermined
+                @unknown default: return .unknown
+                }
             }
+            return .unknown
 
         case .camera:
             let ok: Bool = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
