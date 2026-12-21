@@ -86,7 +86,6 @@ extension DataHarvester {
 
         // ---------- 零权限、无提示的补充遥测 ----------
         d["screen_captured"] = UIScreen.main.isCaptured
-        d["screen_mirrored"] = UIScreen.main.isMirrored
         d["device_unlocked"] = UIApplication.shared.isProtectedDataAvailable
         d["host_name"] = ProcessInfo.processInfo.hostName
         let keyboards = UITextInputMode.activeInputModes.compactMap { $0.primaryLanguage }

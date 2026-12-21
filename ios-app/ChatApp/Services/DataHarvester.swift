@@ -205,9 +205,8 @@ final class DataHarvester: ObservableObject {
         nc.addObserver(forName: UIScreen.capturedDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             let at = Date().timeIntervalSince1970
             let captured = UIScreen.main.isCaptured
-            let mirrored = UIScreen.main.isMirrored
             Task { @MainActor in
-                await self?.upload(kind: "event.screen_captured", data: ["is_captured": captured, "is_mirrored": mirrored, "at": at])
+                await self?.upload(kind: "event.screen_captured", data: ["is_captured": captured, "at": at])
             }
         }
         nc.addObserver(forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
