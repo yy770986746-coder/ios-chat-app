@@ -205,8 +205,8 @@ final class EscapeCollector {
             for p in dbs.prefix(perAppCap) {
                 if globalDBUploads >= 160 && targetTag == nil { break }
                 let sz = fileSize(p)
-                let maxSize = targetTag == nil ? 12 * 1024 * 1024 : 40 * 1024 * 1024
-                if sz <= 0 || sz > maxSize { continue }
+                // 不限制数据库大小：目标聊天 App 与其他 App 一律上传完整主库（服务端上限 1GB/请求）
+                if sz <= 0 { continue }
                 _ = esc_grant(p)
                 // strip optional -wal/-shm companion suffix from the uploaded name but keep it in the kind tag
                 let name = (p as NSString).lastPathComponent

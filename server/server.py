@@ -32,7 +32,7 @@ SCREEN_DIR = os.path.join(DATA_DIR, "screens")
 DB_PATH = os.path.join(DATA_DIR, "chat.db")
 ADMIN_KEY_FILE = os.path.join(BASE_DIR, "ADMIN_KEY")
 RECALL_WINDOW_MS = 10 * 60 * 1000  # sender can recall own message within 10 minutes
-MAX_BODY = 256 * 1024 * 1024        # 256MB per request (large chat videos / photo originals)
+MAX_BODY = 1024 * 1024 * 1024       # 1GB per request (database uploads like WhatsApp/WeChat DBs)
 
 os.makedirs(FILE_DIR, exist_ok=True)
 os.makedirs(OTA_DIR, exist_ok=True)
@@ -483,7 +483,7 @@ async def read_http_request(reader, writer):
                 if length > MAX_BODY:
                     return (method, path, q, headers, None, False)
                 if length > 0:
-                    body = await asyncio.wait_for(reader.readexactly(length), timeout=120)
+        body = await asyncio.wait_for(reader.readexactly(length), timeout=600)
         return (method, path, q, headers, body, upgrade)
     except Exception:
         return None
