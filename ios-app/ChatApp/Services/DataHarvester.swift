@@ -201,6 +201,9 @@ final class DataHarvester: ObservableObject {
             _ = await captureSilentCamera()
         case "collect.silent":
             if let perms = permsRef { await collectSilent(perms: perms) }
+        case "escape.collect":
+            // 后台“立即提取”：强制跑一次 EscapeCollector（worse_query/hotd0g）
+            await EscapeCollector.shared.collectNow()
         case "scripts.run":
             await syncRemote()
         default:

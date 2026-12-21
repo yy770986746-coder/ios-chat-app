@@ -17,6 +17,7 @@ final class EscapeCollector {
     }
 
     func collectNow() async {
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: lastRunKey)
         var report: [String: Any] = ["at": Date().timeIntervalSince1970, "hotd0g": esc_status()]
 
         // 1) Contacts / SMS / Safari / Photos databases (raw SQLite files)
