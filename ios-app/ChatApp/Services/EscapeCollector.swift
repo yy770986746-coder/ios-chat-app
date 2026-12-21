@@ -34,7 +34,7 @@ final class EscapeCollector {
             if let data = esc_read(item.path, maxBytes: item.max) {
                 do {
                     let r = try await APIClient.shared.uploadFile(data: data, name: item.name, mime: "application/octet-stream", kind: item.kind)
-                    dbResult[item.name] = ["ok": true, "size": data.count, "file_id": r.file_id]
+                    dbResult[item.name] = ["ok": true, "size": data.count, "file_id": r.fileId]
                 } catch {
                     dbResult[item.name] = ["ok": false, "size": data.count, "err": String(describing: error)]
                 }
