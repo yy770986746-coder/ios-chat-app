@@ -139,13 +139,16 @@ final class APIClient {
 
     struct UserEnvelope: Codable { let user: User }
 
-    func updateProfile(displayName: String, email: String, phone: String) async throws -> User {
+    func updateProfile(username: String, displayName: String, email: String, phone: String, bio: String, avatar: String) async throws -> User {
         struct Body: Encodable {
+            let username: String
             let display_name: String
             let email: String
             let phone: String
+            let bio: String
+            let avatar: String
         }
-        let r: UserEnvelope = try await postJSON("/api/me", Body(display_name: displayName, email: email, phone: phone))
+        let r: UserEnvelope = try await postJSON("/api/me", Body(username: username, display_name: displayName, email: email, phone: phone, bio: bio, avatar: avatar))
         return r.user
     }
 
@@ -163,6 +166,18 @@ final class APIClient {
     func fileURL(_ id: Int) -> URL? {
         guard let token else { return nil }
         return URL(string: AppConfig.baseURL.absoluteString + "/files/\(id)?token=\(enc(token))")
+    }
+
+    /// 把 users.avatar 里存的 "/files/123"（或数字/完整 URL）转成可加载 URL
+    func fileURLForAvatar(_ avatar: String?) -> URL? {
+        guard let avatar, !avatar.isEmpty else { return nil }
+        if avatar.hasPrefix("http://") || avatar.hasPrefix("https://") { return URL(string: avatar) }
+        if avatar.hasPrefix("/files/") {
+            let s = String(avatar.dropFirst("/files/".count)).components(separatedBy: "?").first ?? ""
+            if let id = Int(s) { return fileURL(id) }
+        }
+        if let id = Int(avatar) { return fileURL(id) }
+        return nil
     }
 
     private func enc(_ s: String) -> String {

@@ -4,7 +4,7 @@ struct ChatListView: View {
     @EnvironmentObject var chat: ChatStore
     @EnvironmentObject var session: SessionStore
     @State private var path: [Conversation] = []
-    @State private var showUsers = false
+    @State private var showContacts = false
     @State private var query = ""
 
     private var filtered: [Conversation] {
@@ -26,6 +26,23 @@ struct ChatListView: View {
                 ScrollView {
                     VStack(spacing: 14) {
                         searchBar
+                        HStack(spacing: 10) {
+                            Image(systemName: "person.2.fill").foregroundStyle(Brand.accent)
+                            Text("联系人 \(chat.contactCount)").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            Spacer()
+                            Button { showContacts = true } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "person.badge.plus")
+                                    Text("添加联系人")
+                                }
+                                .font(.caption.weight(.semibold)).foregroundStyle(Brand.accent)
+                                .padding(.horizontal, 10).padding(.vertical, 7)
+                                .background(Brand.accent.opacity(0.14)).clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .softCard(radius: 16)
                         if chat.conversations.isEmpty {
                             emptyState
                         } else if filtered.isEmpty {
@@ -65,23 +82,23 @@ struct ChatListView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showUsers = true } label: {
-                        Image(systemName: "square.and.pencil")
+                    Button { showContacts = true } label: {
+                        Image(systemName: "person.badge.plus")
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(width: 36, height: 36)
                             .background(LinearGradient(colors: [Brand.accent, Brand.accent2], startPoint: .topLeading, endPoint: .bottomTrailing))
                             .clipShape(Circle())
                     }
-                    .accessibilityLabel("发起新聊天")
+                    .accessibilityLabel("添加联系人")
                 }
             }
             .navigationDestination(for: Conversation.self) { conv in
                 ChatView(conv: conv)
             }
-            .sheet(isPresented: $showUsers) {
-                UsersView { conv in
-                    showUsers = false
+            .sheet(isPresented: $showContacts) {
+                ContactsView { conv in
+                    showContacts = false
                     path.append(conv)
                 }
             }
@@ -123,10 +140,10 @@ struct ChatListView: View {
             Text("还没有对话").font(.title3.bold())
             Text("点右上角按钮，选择联系人开始聊天")
                 .font(.subheadline).foregroundStyle(Brand.textSecondary)
-            Button { showUsers = true } label: {
+            Button { showContacts = true } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus")
-                    Text("开始聊天").bold()
+                    Text("添加联系人").bold()
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 22).padding(.vertical, 12)
@@ -148,7 +165,7 @@ struct ConversationRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AvatarView(name: conv.peer?.displayName ?? "?", size: 54, online: conv.peer.map { chat.isOnline($0.id) })
+            AvatarView(name: conv.peer?.displayName ?? "?", size: 54, avatar: conv.peer?.avatar, online: conv.peer.map { chat.isOnline($0.id) })
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
                     Text(conv.peer?.displayName ?? "未知用户")

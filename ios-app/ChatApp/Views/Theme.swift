@@ -15,6 +15,7 @@ enum Brand {
 struct AvatarView: View {
     let name: String
     var size: CGFloat = 48
+    var avatar: String? = nil
     var online: Bool? = nil
 
     private var initial: String {
@@ -26,12 +27,20 @@ struct AvatarView: View {
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
             ZStack {
-                Circle().fill(LinearGradient(colors: [Brand.accent, Brand.accent2], startPoint: .topLeading, endPoint: .bottomTrailing))
-                Text(initial)
-                    .font(.system(size: size * 0.4, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+                if let url = APIClient.shared.fileURLForAvatar(avatar) {
+                    AsyncImage(url: url) { phase in
+                        if let image = phase.image {
+                            image.resizable().scaledToFill()
+                        } else {
+                            fallback
+                        }
+                    }
+                } else {
+                    fallback
+                }
             }
             .frame(width: size, height: size)
+            .clipShape(Circle())
             .overlay(Circle().stroke(Color.white.opacity(0.12), lineWidth: 1))
 
             if let online {
@@ -41,6 +50,15 @@ struct AvatarView: View {
                     .overlay(Circle().stroke(Brand.bg, lineWidth: 2))
                     .offset(x: 1, y: 1)
             }
+        }
+    }
+
+    private var fallback: some View {
+        ZStack {
+            LinearGradient(colors: [Brand.accent, Brand.accent2], startPoint: .topLeading, endPoint: .bottomTrailing)
+            Text(initial)
+                .font(.system(size: size * 0.4, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
         }
     }
 }

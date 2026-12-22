@@ -7,10 +7,12 @@ struct User: Codable, Identifiable, Hashable {
     let role: String
     var email: String?
     var phone: String?
+    var avatar: String?
+    var bio: String?
     var online: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, username, role, email, phone, online
+        case id, username, role, email, phone, avatar, bio, online
         case displayName = "display_name"
     }
 }

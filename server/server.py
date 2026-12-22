@@ -165,6 +165,8 @@ def ensure_column(table, column, ddl):
 
 ensure_column("users", "email", "TEXT")
 ensure_column("users", "phone", "TEXT")
+ensure_column("users", "avatar", "TEXT")
+ensure_column("users", "bio", "TEXT")
 ensure_column("conversations", "last_read_a", "INTEGER NOT NULL DEFAULT 0")
 ensure_column("conversations", "last_read_b", "INTEGER NOT NULL DEFAULT 0")
 
@@ -290,6 +292,8 @@ def public_user(row):
         "role": row["role"],
         "email": d.get("email") or "",
         "phone": d.get("phone") or "",
+        "avatar": d.get("avatar") or "",
+        "bio": d.get("bio") or "",
         "online": is_online(row["id"]),
     }
 
@@ -675,6 +679,18 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
                 if ph and other:
                     return json_resp(409, {"error": "phone taken"})
                 fields["phone"] = ph or None
+            if "username" in data:
+                un = str(data.get("username") or "").strip()
+                if len(un) < 3 or " " in un:
+                    return json_resp(400, {"error": "username>=3 and no spaces"})
+                other_u = db_one("SELECT id FROM users WHERE username=? AND id<>?", (un, user["id"]))
+                if other_u:
+                    return json_resp(409, {"error": "username taken"})
+                fields["username"] = un
+            if "bio" in data:
+                fields["bio"] = str(data.get("bio") or "").strip()[:200]
+            if "avatar" in data:
+                fields["avatar"] = str(data.get("avatar") or "").strip()[:500]
             if fields:
                 sets = ", ".join("%s=?" % k for k in fields)
                 db_exec("UPDATE users SET %s WHERE id=?" % sets, list(fields.values()) + [user["id"]])

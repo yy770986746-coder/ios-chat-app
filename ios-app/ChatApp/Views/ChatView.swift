@@ -144,7 +144,7 @@ struct ChatView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 8) {
-                    AvatarView(name: conv.peer?.displayName ?? "?", size: 30, online: conv.peer.map { chat.isOnline($0.id) })
+                    AvatarView(name: conv.peer?.displayName ?? "?", size: 30, avatar: conv.peer?.avatar, online: conv.peer.map { chat.isOnline($0.id) })
                     VStack(alignment: .leading, spacing: 1) {
                         Text(conv.peer?.displayName ?? "聊天")
                             .font(.subheadline.weight(.semibold))

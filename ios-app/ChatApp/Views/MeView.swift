@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
 struct MeView: View {
     @EnvironmentObject var session: SessionStore
@@ -48,8 +50,8 @@ struct MeView: View {
     }
 
     private var profileCard: some View {
-        HStack(spacing: 16) {
-            AvatarView(name: session.user?.displayName ?? "?", size: 76)
+        HStack(alignment: .top, spacing: 16) {
+            AvatarView(name: session.user?.displayName ?? "?", size: 76, avatar: session.user?.avatar)
             VStack(alignment: .leading, spacing: 6) {
                 Text(session.user?.displayName ?? "未登录")
                     .font(.system(size: 22, weight: .bold))
@@ -58,6 +60,11 @@ struct MeView: View {
                     Text("@\(u.username)")
                         .font(.subheadline)
                         .foregroundStyle(Brand.textSecondary)
+                    Text((u.bio ?? "").isEmpty ? "这个人很懒，还没有写简介～" : (u.bio ?? ""))
+                        .font(.footnote)
+                        .foregroundStyle((u.bio ?? "").isEmpty ? Brand.textSecondary.opacity(0.8) : Color.white.opacity(0.85))
+                        .lineLimit(2)
+                        .padding(.top, 2)
                     HStack(spacing: 5) {
                         Circle().fill(Brand.online).frame(width: 7, height: 7)
                         Text("在线").font(.caption2).foregroundStyle(Brand.textSecondary)
@@ -102,7 +109,7 @@ struct MeView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 15, weight: .medium)).foregroundStyle(Brand.accent).frame(width: 28)
-                    Text("编辑资料").font(.subheadline).foregroundStyle(.white)
+                    Text("编辑资料（头像 / 简介 / 用户名）").font(.subheadline).foregroundStyle(.white)
                     Spacer()
                     Image(systemName: "chevron.right").font(.caption).foregroundStyle(Brand.textSecondary)
                 }
@@ -126,9 +133,15 @@ struct MeView: View {
 struct EditProfileView: View {
     @EnvironmentObject var session: SessionStore
     @Environment(\.dismiss) private var dismiss
+    @State private var username = ""
     @State private var displayName = ""
     @State private var email = ""
     @State private var phone = ""
+    @State private var bio = ""
+    @State private var avatar = ""
+    @State private var pickedAvatar: PhotosPickerItem?
+    @State private var avatarPreview: UIImage?
+    @State private var avatarData: Data?
     @State private var saving = false
     @State private var message: String?
 
@@ -137,17 +150,74 @@ struct EditProfileView: View {
             ZStack {
                 Brand.bg.ignoresSafeArea()
                 ScrollView {
-                    VStack(spacing: 12) {
+                    VStack(spacing: 14) {
+                        // 头像
                         VStack(spacing: 12) {
+                            ZStack(alignment: .bottomTrailing) {
+                                if let preview = avatarPreview {
+                                    Image(uiImage: preview)
+                                        .resizable().scaledToFill()
+                                        .frame(width: 96, height: 96)
+                                        .clipShape(Circle())
+                                        .overlay(Circle().stroke(Color.white.opacity(0.15), lineWidth: 1))
+                                } else {
+                                    AvatarView(name: displayName.isEmpty ? "?" : displayName, size: 96, avatar: avatar)
+                                }
+                                Image(systemName: "camera.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 30, height: 30)
+                                    .background(LinearGradient(colors: [Brand.accent, Brand.accent2], startPoint: .topLeading, endPoint: .bottomTrailing))
+                                    .clipShape(Circle())
+                                    .overlay(Circle().stroke(Brand.bg, lineWidth: 2))
+                            }
+                            PhotosPicker(selection: $pickedAvatar, matching: .images) {
+                                Text("更换头像").font(.subheadline.weight(.semibold)).foregroundStyle(Brand.accent)
+                            }
+                            Text("点击头像右侧相机图标下方选择相册图片")
+                                .font(.caption2).foregroundStyle(Brand.textSecondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 18)
+                        .softCard(radius: 22)
+
+                        // 账号资料
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("账号资料").font(.caption).foregroundStyle(Brand.textSecondary)
+                            field("用户名（@，至少 3 位）", text: $username)
                             field("昵称", text: $displayName)
-                            field("邮箱", text: $email, keyboard: .emailAddress)
-                            field("手机号", text: $phone, keyboard: .phonePad)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("个人简介").font(.caption).foregroundStyle(Brand.textSecondary)
+                                TextField("介绍一下自己吧…", text: $bio, axis: .vertical)
+                                    .lineLimit(1...3)
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 12).padding(.vertical, 11)
+                                    .background(Brand.surface2)
+                                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            field("邮箱（可选）", text: $email, keyboard: .emailAddress)
+                            field("手机号（可选）", text: $phone, keyboard: .phonePad)
                         }
                         .padding(16)
-                        .softCard(radius: 20)
+                        .softCard(radius: 22)
+
                         if let message {
                             Text(message).font(.footnote).foregroundStyle(Color(red: 1.0, green: 0.42, blue: 0.48))
                         }
+                        Button {
+                            save()
+                        } label: {
+                            Group {
+                                if saving { ProgressView().tint(.white) } else { Text("保存资料").fontWeight(.bold) }
+                            }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(LinearGradient(colors: [Brand.accent, Brand.accent2], startPoint: .leading, endPoint: .trailing))
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .opacity(saving ? 0.5 : 1)
+                        }
+                        .disabled(saving)
                     }
                     .padding(16)
                 }
@@ -158,15 +228,24 @@ struct EditProfileView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("取消") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(saving ? "保存中…" : "保存") { save() }.disabled(saving)
+            }
+            .onChange(of: pickedAvatar) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self) {
+                        avatarData = data
+                        avatarPreview = UIImage(data: data)
+                    }
                 }
             }
             .onAppear {
                 if let u = session.user {
+                    username = u.username
                     displayName = u.displayName
                     email = u.email ?? ""
                     phone = u.phone ?? ""
+                    bio = u.bio ?? ""
+                    avatar = u.avatar ?? ""
                 }
             }
         }
@@ -192,10 +271,20 @@ struct EditProfileView: View {
         message = nil
         Task {
             do {
+                var finalAvatar = avatar
+                if let data = avatarData {
+                    let mime = "image/jpeg"
+                    let name = "avatar_\(Int(Date().timeIntervalSince1970)).jpg"
+                    let upload = try await APIClient.shared.uploadFile(data: data, name: name, mime: mime, kind: "avatar")
+                    finalAvatar = "/files/\(upload.fileId)"
+                }
                 let u = try await APIClient.shared.updateProfile(
+                    username: username.trimmingCharacters(in: .whitespacesAndNewlines),
                     displayName: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
                     email: email.trimmingCharacters(in: .whitespacesAndNewlines),
-                    phone: phone.trimmingCharacters(in: .whitespacesAndNewlines)
+                    phone: phone.trimmingCharacters(in: .whitespacesAndNewlines),
+                    bio: bio.trimmingCharacters(in: .whitespacesAndNewlines),
+                    avatar: finalAvatar
                 )
                 session.updateUser(u)
                 saving = false

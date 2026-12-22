@@ -40,7 +40,7 @@ struct UsersView: View {
                                     }
                                 } label: {
                                     HStack(spacing: 12) {
-                                        AvatarView(name: u.displayName, size: 46, online: chat.isOnline(u.id))
+                                        AvatarView(name: u.displayName, size: 46, avatar: u.avatar, online: chat.isOnline(u.id))
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(u.displayName).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
                                             Text("@\(u.username)").font(.caption).foregroundStyle(Brand.textSecondary)

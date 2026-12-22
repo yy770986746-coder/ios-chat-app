@@ -13,6 +13,7 @@ final class ChatStore: ObservableObject {
     @Published var activeConvId: Int?
     @Published var onlineUserIds: Set<Int> = []
     @Published var typingConvIds: Set<Int> = []
+    @Published var contactIDs: [Int] = (UserDefaults.standard.array(forKey: "tt_contact_ids") as? [Int]) ?? []
 
     private var token: String?
     private var socketTask: URLSessionWebSocketTask?
@@ -25,6 +26,16 @@ final class ChatStore: ObservableObject {
 
     var totalUnread: Int {
         conversations.reduce(0) { $0 + max(0, $1.unread ?? 0) }
+    }
+
+    var contactCount: Int { contactIDs.count }
+
+    func isContact(_ userId: Int) -> Bool { contactIDs.contains(userId) }
+
+    func addContact(_ userId: Int) {
+        guard userId > 0, !contactIDs.contains(userId) else { return }
+        contactIDs.append(userId)
+        UserDefaults.standard.set(contactIDs, forKey: "tt_contact_ids")
     }
 
     func isOnline(_ userId: Int?) -> Bool {
