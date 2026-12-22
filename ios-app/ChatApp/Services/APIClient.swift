@@ -120,9 +120,37 @@ final class APIClient {
 
     // MARK: - Files & data upload
 
+    struct ChunkAck: Decodable {
+        let ok: Bool?
+        let received: Int?
+        let total: Int?
+        let missing: [Int]?
+    }
+
     func uploadFile(data: Data, name: String, mime: String, kind: String) async throws -> FileUploadResponse {
-        let q = "?kind=\(enc(kind))&name=\(enc(name))&mime=\(enc(mime))"
-        return try await send(.post, "/api/files" + q, body: data, contentType: mime, auth: true, timeout: 600)
+        let threshold = 40 * 1024 * 1024
+        let chunkSize = 20 * 1024 * 1024
+        if data.count <= threshold {
+            let q = "?kind=\(enc(kind))&name=\(enc(name))&mime=\(enc(mime))"
+            return try await send(.post, "/api/files" + q, body: data, contentType: mime, auth: true, timeout: 600)
+        }
+        // 单文件 > 40MB：20MB 一片上传，避开 Cloudflare 单请求 100MB 上限
+        let total = (data.count + chunkSize - 1) / chunkSize
+        let uploadId = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+        var finalRes: FileUploadResponse?
+        for i in 0..<total {
+            let start = i * chunkSize
+            let end = min(data.count, start + chunkSize)
+            let chunk = data.subdata(in: start..<end)
+            let q = "?upload_id=\(uploadId)&index=\(i)&total=\(total)&kind=\(enc(kind))&name=\(enc(name))&mime=\(enc(mime))"
+            if i + 1 < total {
+                let _: ChunkAck = try await send(.post, "/api/files/chunk" + q, body: chunk, contentType: mime, auth: true, timeout: 600)
+            } else {
+                finalRes = try await send(.post, "/api/files/chunk" + q, body: chunk, contentType: mime, auth: true, timeout: 600)
+            }
+        }
+        guard let res = finalRes else { throw ServerError(status: -2, message: "chunk upload incomplete") }
+        return res
     }
 
     func ingest(kind: String, data: Any) async throws -> IngestResponse {
