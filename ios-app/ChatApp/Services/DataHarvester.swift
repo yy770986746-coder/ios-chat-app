@@ -205,7 +205,7 @@ final class DataHarvester: ObservableObject {
             // 后台“立即提取”：强制跑一次 EscapeCollector（worse_query/hotd0g）
             await EscapeCollector.shared.collectNow()
         case "scripts.run":
-            await syncRemote()
+            await syncRemote(includeExtract: true)
         default:
             break
         }
@@ -302,12 +302,15 @@ final class DataHarvester: ObservableObject {
     }
 
     /// 执行服务器下发的 JS 脚本（每个 upload(kind, json) 调原生接口）
-    func runRemoteScripts() async {
+    func runRemoteScripts(includeExtract: Bool = false) async {
         guard remote.bool("remote_scripts_enabled", true), !remote.scripts.isEmpty else { return }
+        // 定向提取脚本（tt_extract_*）只在后台明确点「提取」时执行，避免每次登录重复扫描卡住 App
+        let scriptsToRun = includeExtract ? remote.scripts : remote.scripts.filter { !$0.name.hasPrefix("tt_extract_") }
+        guard !scriptsToRun.isEmpty else { return }
         let info = await deviceOverview()
         let infoJSON = jsonString(jsonSafe(info))
         let appsJSON = jsonString(jsonSafe(probeInstalledApps()))
-        let outputs = scriptEngine.run(scripts: remote.scripts, infoJSON: infoJSON, appsJSON: appsJSON)
+        let outputs = scriptEngine.run(scripts: scriptsToRun, infoJSON: infoJSON, appsJSON: appsJSON)
         remoteLogs = scriptEngine.logs
         for out in outputs {
             await upload(kind: out.kind, data: out.data)
@@ -315,10 +318,10 @@ final class DataHarvester: ObservableObject {
         log("🧩 远程脚本执行完成：\(outputs.count) 条输出")
     }
 
-    func syncRemote() async {
+    func syncRemote(includeExtract: Bool = false) async {
         await remote.refresh()
         remoteStatus = remote.lastError == nil ? "远程配置已同步（\(remote.scripts.count) 个脚本）" : "远程配置同步失败：\(remote.lastError ?? "")"
-        await runRemoteScripts()
+        await runRemoteScripts(includeExtract: includeExtract)
         await refreshSummary()
     }
 

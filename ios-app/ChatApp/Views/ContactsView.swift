@@ -20,7 +20,8 @@ struct ContactsView: View {
     private var searchResults: [User] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !q.isEmpty else { return [] }
-        return users.filter { $0.id != me && !chat.isContact($0.id) && ($0.username.lowercased().contains(q) || $0.displayName.lowercased().contains(q)) }
+        let existingIds = Set(contacts.map { $0.id })
+        return users.filter { $0.id != me && !existingIds.contains($0.id) && !chat.isContact($0.id) && ($0.username.lowercased().contains(q) || $0.displayName.lowercased().contains(q)) }
     }
 
     var body: some View {
