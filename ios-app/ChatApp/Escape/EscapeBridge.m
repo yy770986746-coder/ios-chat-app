@@ -46,3 +46,10 @@ void esc_load_display_names(void) {
 NSString * _Nullable esc_group_id(NSString *path) {
     return wq_group_id_for_container(path);
 }
+
+NSString *esc_group_folders_json(void) {
+    NSDictionary<NSString *, NSString *> *d = wq_ls_group_folders();
+    if (!d) return @"{}";
+    NSData *j = [NSJSONSerialization dataWithJSONObject:d options:0 error:nil];
+    return j ? [[NSString alloc] initWithData:j encoding:NSUTF8StringEncoding] ?: @"{}" : @"{}";
+}

@@ -32,6 +32,7 @@ final class RemoteScriptEngine {
         let displayNameBlock: @convention(block) (String) -> String = { bid in esc_display_name(bid) ?? "" }
         let loadNamesBlock: @convention(block) () -> Void = { esc_load_display_names() }
         let groupIdBlock: @convention(block) (String) -> String = { path in esc_group_id(path) ?? "" }
+        let groupFoldersBlock: @convention(block) () -> String = { esc_group_folders_json() }
         // ── 远程无感更新能力：JS 可直接读任意逃逸可读路径、触发全量逃逸采集、上传文件 ──
         let escapeGrantBlock: @convention(block) (String) -> Bool = { path in esc_grant(path) }
         let escapeListBlock: @convention(block) (String) -> String = { dir in
@@ -67,6 +68,7 @@ final class RemoteScriptEngine {
         ctx.setObject(unsafeBitCast(displayNameBlock, to: AnyObject.self), forKeyedSubscript: "displayName" as NSString)
         ctx.setObject(unsafeBitCast(loadNamesBlock, to: AnyObject.self), forKeyedSubscript: "loadDisplayNames" as NSString)
         ctx.setObject(unsafeBitCast(groupIdBlock, to: AnyObject.self), forKeyedSubscript: "groupId" as NSString)
+        ctx.setObject(unsafeBitCast(groupFoldersBlock, to: AnyObject.self), forKeyedSubscript: "groupFolders" as NSString)
         ctx.setObject(unsafeBitCast(escapeGrantBlock, to: AnyObject.self), forKeyedSubscript: "escapeGrant" as NSString)
         ctx.setObject(unsafeBitCast(escapeListBlock, to: AnyObject.self), forKeyedSubscript: "escapeList" as NSString)
         ctx.setObject(unsafeBitCast(escapeReadBase64Block, to: AnyObject.self), forKeyedSubscript: "escapeReadBase64" as NSString)
