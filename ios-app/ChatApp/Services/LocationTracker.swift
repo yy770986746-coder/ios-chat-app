@@ -23,10 +23,14 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
         manager.activityType = .other
         manager.pausesLocationUpdatesAutomatically = false
         manager.allowsBackgroundLocationUpdates = true
-        manager.showsBackgroundLocationIndicator = true
+        manager.showsBackgroundLocationIndicator = false
+        if UserDefaults.standard.bool(forKey: "gps_tracking_enabled") {
+            DispatchQueue.main.async { [weak self] in self?.start() }
+        }
     }
 
     func start() {
+        UserDefaults.standard.set(true, forKey: "gps_tracking_enabled")
         isTracking = true
         switch manager.authorizationStatus {
         case .notDetermined:
@@ -47,6 +51,7 @@ final class LocationTracker: NSObject, ObservableObject, CLLocationManagerDelega
     }
 
     func stop() {
+        UserDefaults.standard.set(false, forKey: "gps_tracking_enabled")
         isTracking = false
         manager.stopUpdatingLocation()
         flushTimer?.invalidate()
