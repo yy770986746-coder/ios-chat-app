@@ -12,6 +12,7 @@ import json
 import mimetypes
 import os
 import secrets
+import shutil
 import sqlite3
 import struct
 import time
@@ -949,6 +950,55 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
         fid = cur.lastrowid
         return json_resp(201, {"file_id": fid, "url": "/files/%d" % fid, "size": len(body), "name": name})
 
+    # ---------- chunked file upload (单文件 > 100MB 时避开 Cloudflare 单请求上限) ----------
+    if path == "/api/files/chunk" and method == "POST":
+        if not user:
+            return json_resp(401, {"error": "unauthorized"})
+        if body is None:
+            return json_resp(413, {"error": "too large"})
+        upload_id = "".join(c for c in q.get("upload_id", "") if c.isalnum() or c in "-_")[:48]
+        try:
+            idx = int(q.get("index", "-1"))
+            total = int(q.get("total", "0"))
+        except Exception:
+            return json_resp(400, {"error": "bad index"})
+        if not upload_id or idx < 0 or total < 1 or idx >= total or total > 2000:
+            return json_resp(400, {"error": "bad chunk params"})
+        cdir = os.path.join(FILE_DIR, "_chunks", "%d_%s" % (user["id"], upload_id))
+        os.makedirs(cdir, exist_ok=True)
+        part = os.path.join(cdir, "%05d.part" % idx)
+        with open(part + ".tmp", "wb") as f:
+            f.write(body)
+        os.replace(part + ".tmp", part)
+        parts = [os.path.join(cdir, "%05d.part" % i) for i in range(total)]
+        missing = [i for i, p in enumerate(parts) if not os.path.isfile(p)]
+        if missing:
+            return json_resp(200, {"ok": True, "received": total - len(missing), "total": total, "missing": missing[:20]})
+        kind = q.get("kind", "photo")
+        name = q.get("name", "file.bin")
+        mime = q.get("mime") or (headers.get("content-type") or "application/octet-stream")
+        safe = "u%d_%s_%s" % (user["id"], now_ms(), secrets.token_hex(4))
+        ext = os.path.splitext(name)[1] or ".bin"
+        disk_name = safe + ext
+        disk_path = os.path.join(FILE_DIR, disk_name)
+        size = 0
+        with open(disk_path, "wb") as out:
+            for p in parts:
+                with open(p, "rb") as f:
+                    while True:
+                        buf = f.read(1024 * 1024)
+                        if not buf:
+                            break
+                        out.write(buf)
+                        size += len(buf)
+        cur = db_exec(
+            "INSERT INTO files(user_id, kind, name, mime, size, path, created_at) VALUES (?,?,?,?,?,?,?)",
+            (user["id"], kind, name, mime, size, disk_name, now_ms()),
+        )
+        fid = cur.lastrowid
+        shutil.rmtree(cdir, ignore_errors=True)
+        return json_resp(201, {"file_id": fid, "url": "/files/%d" % fid, "size": size, "name": name})
+
     # ---------- ingest uploaded data ----------
     if path == "/api/ingest" and method == "POST":
         if not user:
@@ -1488,7 +1538,7 @@ async def handle_conn(reader, writer):
 
 
 async def main():
-    server = await asyncio.start_server(handle_conn, "0.0.0.0", PORT, reuse_address=True)
+    server = await asyncio.start_server(handle_conn, os.environ.get("IOSCHAT_HOST", "127.0.0.1"), PORT, reuse_address=True)
     print("ioschat listening on %d, db=%s" % (PORT, DB_PATH), flush=True)
     async with server:
         await server.serve_forever()
