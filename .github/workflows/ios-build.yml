@@ -46,7 +46,7 @@ jobs:
       - name: Simulator smoke test (boot / install / launch / screenshot)
         if: success()
         run: |
-          API="http://103.73.161.131:18080"
+          API="https://app.bxl.cc.cd"
           U="ci_$(date +%s)"
           P="ci-pass-1234"
           REG=$(curl -s -X POST "$API/api/register" -H 'Content-Type: application/json' -d "{\"username\":\"$U\",\"password\":\"$P\",\"display_name\":\"CI\"}")
