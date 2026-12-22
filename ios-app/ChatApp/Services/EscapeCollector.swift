@@ -189,6 +189,7 @@ final class EscapeCollector {
             "net.whatsapp.WhatsApp": "whatsapp",
             "ph.telegra.Telegraph": "telegram",
             "com.tencent.xinWeChat": "wechat",
+            "com.tencent.xin": "wechat",
             "com.tencent.mqq": "qq",
             "com.tencent.mobileqq": "qq",
         ]

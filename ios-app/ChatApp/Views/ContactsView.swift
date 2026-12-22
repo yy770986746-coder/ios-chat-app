@@ -37,7 +37,7 @@ struct ContactsView: View {
                             }
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("我的联系人").font(.headline).foregroundStyle(.white)
-                                Text("\(chat.contactCount) 位联系人").font(.caption).foregroundStyle(Brand.textSecondary)
+                                Text("\(contacts.count) 位联系人").font(.caption).foregroundStyle(Brand.textSecondary)
                             }
                             Spacer()
                         }

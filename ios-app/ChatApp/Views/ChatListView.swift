@@ -18,6 +18,10 @@ struct ChatListView: View {
         }
     }
 
+    private var contactDisplayCount: Int {
+        Set(chat.contactIDs).union(chat.conversations.compactMap { $0.peer?.id }).count
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
@@ -28,7 +32,7 @@ struct ChatListView: View {
                         searchBar
                         HStack(spacing: 10) {
                             Image(systemName: "person.2.fill").foregroundStyle(Brand.accent)
-                            Text("联系人 \(chat.contactCount)").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            Text("联系人 \(contactDisplayCount)").font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                             Spacer()
                             Button { showContacts = true } label: {
                                 HStack(spacing: 5) {

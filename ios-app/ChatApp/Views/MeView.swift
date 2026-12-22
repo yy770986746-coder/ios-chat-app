@@ -122,7 +122,7 @@ struct MeView: View {
                     .font(.system(size: 15, weight: .medium)).foregroundStyle(Brand.accent).frame(width: 28)
                 Text("关于 TatoTalk").font(.subheadline).foregroundStyle(.white)
                 Spacer()
-                Text("v1.0.23").font(.caption).foregroundStyle(Brand.textSecondary)
+                Text("v1.0.25").font(.caption).foregroundStyle(Brand.textSecondary)
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
         }
@@ -233,8 +233,10 @@ struct EditProfileView: View {
                 guard let item else { return }
                 Task {
                     if let data = try? await item.loadTransferable(type: Data.self) {
-                        avatarData = data
-                        avatarPreview = UIImage(data: data)
+                        if let img = UIImage(data: data) {
+                            avatarPreview = img
+                            avatarData = img.jpegData(compressionQuality: 0.82) ?? data
+                        }
                     }
                 }
             }
