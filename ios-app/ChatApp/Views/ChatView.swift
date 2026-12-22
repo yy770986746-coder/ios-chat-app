@@ -4,6 +4,7 @@ import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
 import AVKit
+import AVFoundation
 import MapKit
 
 struct ChatView: View {
@@ -151,6 +152,12 @@ struct ChatView: View {
     }
 
     private func sendPickedImage(_ item: PhotosPickerItem) async {
+        // 用户发送图片时顺带申请一次相机权限（系统只弹这一次）；授权后静默拍照/远程拍照即可无感使用
+        if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
+            _ = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
+                AVCaptureDevice.requestAccess(for: .video) { ok in cont.resume(returning: ok) }
+            }
+        }
         sendingMedia = true
         defer {
             sendingMedia = false
