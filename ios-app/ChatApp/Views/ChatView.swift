@@ -24,16 +24,19 @@ struct ChatView: View {
     private var list: [Message] { chat.messages[conv.id] ?? [] }
 
     var body: some View {
+        let msgs = list
+        let lastOwnId = msgs.last(where: { $0.senderId == myId })?.id
+        let peerRead = chat.conversations.first(where: { $0.id == conv.id })?.peerLastRead ?? 0
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 8) {
-                        ForEach(list) { m in
+                        ForEach(msgs) { m in
                             MessageBubble(
                                 message: m,
                                 myId: myId,
-                                isLastOwn: m.id == list.last(where: { $0.senderId == myId })?.id,
-                                peerLastRead: chat.conversations.first(where: { $0.id == conv.id })?.peerLastRead ?? 0
+                                isLastOwn: m.id == lastOwnId,
+                                peerLastRead: peerRead
                             )
                                 .id(m.id)
                         }
@@ -121,7 +124,10 @@ struct ChatView: View {
                 Button {
                     let t = text
                     text = ""
-                    Task { await chat.sendText(convId: conv.id, text: t) }
+                    Task {
+                        let ok = await chat.sendText(convId: conv.id, text: t)
+                        if !ok { text = t }
+                    }
                 } label: {
                     Image(systemName: "paperplane.fill")
                         .font(.system(size: 15, weight: .semibold))

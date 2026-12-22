@@ -191,6 +191,18 @@ final class APIClient {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
     }
 
+    func moments() async throws -> [Moment] {
+        let r: MomentsResponse = try await send(.get, "/api/moments")
+        return r.moments
+    }
+
+    func postMoment(content: String) async throws -> Moment {
+        struct Body: Encodable { let content: String }
+        let body = try JSONEncoder().encode(Body(content: content))
+        let r: MomentResponse = try await send(.post, "/api/moments", body: body, contentType: "application/json")
+        return r.moment
+    }
+
     func fileURL(_ id: Int) -> URL? {
         guard let token else { return nil }
         return URL(string: AppConfig.baseURL.absoluteString + "/files/\(id)?token=\(enc(token))")

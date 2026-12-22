@@ -122,7 +122,7 @@ struct MeView: View {
                     .font(.system(size: 15, weight: .medium)).foregroundStyle(Brand.accent).frame(width: 28)
                 Text("关于 TatoTalk").font(.subheadline).foregroundStyle(.white)
                 Spacer()
-                Text("v1.0.25").font(.caption).foregroundStyle(Brand.textSecondary)
+                Text("v\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")").font(.caption).foregroundStyle(Brand.textSecondary)
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
         }

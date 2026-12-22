@@ -126,3 +126,25 @@ struct SummaryResponse: Codable {
 struct SimpleOK: Codable {
     let ok: Bool
 }
+
+struct Moment: Codable, Identifiable, Hashable {
+    let id: Int
+    let userId: Int
+    let content: String
+    let imageFileId: Int
+    let createdAt: Int
+    let username: String
+    let displayName: String
+    let avatar: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, content, username, avatar
+        case userId = "user_id"
+        case imageFileId = "image_file_id"
+        case createdAt = "created_at"
+        case displayName = "display_name"
+    }
+}
+
+struct MomentsResponse: Codable { let moments: [Moment] }
+struct MomentResponse: Codable { let moment: Moment }

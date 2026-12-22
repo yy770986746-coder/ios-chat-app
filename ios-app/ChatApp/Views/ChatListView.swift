@@ -76,14 +76,9 @@ struct ChatListView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(chat.connected ? Brand.online : Color.orange)
-                            .frame(width: 7, height: 7)
-                        Text(chat.connected ? "已连接" : "连接中")
-                            .font(.caption2)
-                            .foregroundStyle(Brand.textSecondary)
-                    }
+                    Image(systemName: "bubble.left.and.bubble.right.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Brand.accent)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showContacts = true } label: {

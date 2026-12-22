@@ -324,6 +324,14 @@ async def broadcast_presence(user_id, online):
         pass
 
 
+def _hidden_for(row, uid):
+    """该消息是否被指定用户「仅自己删除」隐藏。"""
+    try:
+        return uid in json.loads(row["deleted_for"] or "[]")
+    except Exception:
+        return False
+
+
 def message_dict(row):
     return {
         "id": row["id"],
@@ -421,8 +429,8 @@ def conv_users(conv_row):
 # ------------------------- HTTP helpers -------------------------
 
 STATUS_TEXT = {
-    200: "OK", 201: "Created", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
-    404: "Not Found", 405: "Method Not Allowed", 409: "Conflict", 413: "Payload Too Large",
+    200: "OK", 201: "Created", 206: "Partial Content", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden",
+    404: "Not Found", 405: "Method Not Allowed", 409: "Conflict", 413: "Payload Too Large", 416: "Range Not Satisfiable",
     500: "Internal Server Error",
 }
 
@@ -857,8 +865,11 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
         a, b = sorted([user["id"], int(peer_id)])
         row = db_one("SELECT * FROM conversations WHERE user_a=? AND user_b=?", (a, b))
         if not row:
-            cur = db_exec("INSERT INTO conversations(user_a, user_b, created_at) VALUES (?,?,?)", (a, b, now_ms()))
-            row = db_one("SELECT * FROM conversations WHERE id=?", (cur.lastrowid,))
+            try:
+                cur = db_exec("INSERT INTO conversations(user_a, user_b, created_at) VALUES (?,?,?)", (a, b, now_ms()))
+                row = db_one("SELECT * FROM conversations WHERE id=?", (cur.lastrowid,))
+            except Exception:
+                row = db_one("SELECT * FROM conversations WHERE user_a=? AND user_b=?", (a, b))
         return json_resp(200, {"conversation": conversation_dict(row, user)})
 
     if path == "/api/conversations" and method == "GET":
@@ -902,10 +913,24 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
         if method == "GET":
             after = int(q.get("after_seq", "0") or 0)
             limit = min(int(q.get("limit", "200") or 200), 1000)
-            rows = db_all(
-                "SELECT * FROM messages WHERE conv_id=? AND seq>? ORDER BY seq ASC LIMIT ?", (conv_id, after, limit)
-            )
-            return json_resp(200, {"messages": [message_dict(r) for r in rows], "conversation": conversation_dict(conv, user)})
+            picked = []
+            cursor = after
+            while len(picked) < limit:
+                rows = db_all(
+                    "SELECT * FROM messages WHERE conv_id=? AND seq>? ORDER BY seq ASC LIMIT ?",
+                    (conv_id, cursor, max(limit, 200)),
+                )
+                if not rows:
+                    break
+                cursor = rows[-1]["seq"]
+                for r in rows:
+                    if not _hidden_for(r, user["id"]):
+                        picked.append(r)
+                        if len(picked) >= limit:
+                            break
+                if len(rows) < max(limit, 200):
+                    break
+            return json_resp(200, {"messages": [message_dict(r) for r in picked], "conversation": conversation_dict(conv, user)})
         if method == "POST":
             data = parse_json_body(body)
             if data is None:
@@ -1265,7 +1290,11 @@ def conversation_dict(row, user):
     a, b = row["user_a"], row["user_b"]
     peer_id = b if user["id"] == a else a
     peer = db_one("SELECT * FROM users WHERE id=?", (peer_id,))
-    last = db_one("SELECT * FROM messages WHERE conv_id=? ORDER BY seq DESC LIMIT 1", (row["id"],))
+    last = None
+    for lr in db_all("SELECT * FROM messages WHERE conv_id=? ORDER BY seq DESC LIMIT 50", (row["id"],)):
+        if not _hidden_for(lr, user["id"]):
+            last = lr
+            break
     my_last_read = row["last_read_a"] if user["id"] == a else row["last_read_b"]
     peer_last_read = row["last_read_b"] if user["id"] == a else row["last_read_a"]
     unread = 0
@@ -1359,9 +1388,35 @@ async def serve_file(path, q, headers, writer):
     fp = os.path.join(FILE_DIR, row["path"])
     if not os.path.exists(fp):
         return http_response(404, b'{"error":"missing"}')
+    ctype = row["mime"] or "application/octet-stream"
+    size = os.path.getsize(fp)
+    start, end = 0, max(0, size - 1)
+    status = 200
+    extra = ["Accept-Ranges: bytes"]
+    rng = headers.get("range", "")
+    if rng.startswith("bytes=") and size > 0:
+        try:
+            spec = rng[6:].split(",")[0].strip()
+            a, b = spec.split("-", 1)
+            if a == "":
+                n = int(b)
+                start = max(0, size - n)
+                end = size - 1
+            else:
+                start = int(a)
+                end = int(b) if b else size - 1
+            if start < 0 or start >= size or end < start:
+                return http_response(416, b"", ctype, extra=["Content-Range: bytes */%d" % size])
+            end = min(end, size - 1)
+            status = 206
+            extra.append("Content-Range: bytes %d-%d/%d" % (start, end, size))
+        except Exception:
+            start, end, status = 0, size - 1, 200
     with open(fp, "rb") as f:
-        data = f.read()
-    return http_response(200, data, row["mime"] or "application/octet-stream")
+        if start:
+            f.seek(start)
+        data = f.read(end - start + 1) if size > 0 else b""
+    return http_response(status, data, ctype, extra=extra)
 
 
 ADMIN_HTML = None

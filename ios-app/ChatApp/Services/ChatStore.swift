@@ -19,6 +19,7 @@ final class ChatStore: ObservableObject {
     private var socketTask: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
+    private var pingTask: Task<Void, Never>?
     private var started = false
     private let decoder = JSONDecoder()
     private var typingTimers: [Int: Task<Void, Never>] = [:]
@@ -55,9 +56,10 @@ final class ChatStore: ObservableObject {
     }
 
     func start(token: String, me: User?) {
+        if started && self.token == token && self.myId == me?.id { return }
+        if started { stop() }
         self.token = token
         self.myId = me?.id
-        guard !started else { return }
         started = true
         connect()
         Task { await loadConversations() }
@@ -67,6 +69,8 @@ final class ChatStore: ObservableObject {
         started = false
         receiveTask?.cancel()
         reconnectTask?.cancel()
+        pingTask?.cancel()
+        pingTask = nil
         socketTask?.cancel(with: .goingAway, reason: nil)
         socketTask = nil
         connected = false
@@ -98,6 +102,15 @@ final class ChatStore: ObservableObject {
         connected = true
         receiveTask = Task { [weak self] in
             await self?.receiveLoop(task)
+        }
+        // Worker/Cloudflare 的长连接有空闲超时，25 秒发一次 ping 保活
+        pingTask?.cancel()
+        pingTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 25_000_000_000)
+                guard !Task.isCancelled, let self, self.connected, let t = self.socketTask else { return }
+                _ = try? await t.send(.string("{\"type\":\"ping\"}"))
+            }
         }
     }
 
@@ -239,7 +252,7 @@ final class ChatStore: ObservableObject {
         do {
             var all: [Message] = []
             var after = 0
-            for _ in 0..<20 {
+            for _ in 0..<100 {
                 let batch = try await APIClient.shared.messages(convId: convId, afterSeq: after, limit: 1000)
                 all.append(contentsOf: batch)
                 if batch.count < 1000 { break }
@@ -266,14 +279,17 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    func sendText(convId: Int, text: String) async {
+    @discardableResult
+    func sendText(convId: Int, text: String) async -> Bool {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
+        guard !t.isEmpty else { return false }
         do {
             let msg = try await APIClient.shared.sendMessage(convId: convId, type: "text", content: t)
             applyNew(msg)
+            return true
         } catch {
             lastError = error.localizedDescription
+            return false
         }
     }
 
