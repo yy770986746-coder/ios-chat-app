@@ -107,7 +107,11 @@ struct ChatView: View {
                 }
                 TextField("输入消息…", text: $text, axis: .vertical)
                     .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .background(Brand.surface2)
+                    .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+                    .foregroundStyle(.white)
                     .onChange(of: text) { _, newValue in
                         if !newValue.isEmpty { chat.sendTyping(conv.id) }
                     }
@@ -119,24 +123,37 @@ struct ChatView: View {
                     text = ""
                     Task { await chat.sendText(convId: conv.id, text: t) }
                 } label: {
-                    Image(systemName: "paperplane.fill").font(.title2)
+                    Image(systemName: "paperplane.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background(LinearGradient(colors: [Brand.accent, Brand.accent2], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .clipShape(Circle())
+                        .opacity(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.45 : 1)
                 }
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding(10)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Brand.surface)
         }
+        .background(LinearGradient(colors: [Brand.bg, Brand.bg2], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Brand.bg, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                HStack(spacing: 6) {
-                    Text(conv.peer?.displayName ?? "聊天").font(.headline)
-                    if let p = conv.peer {
-                        Circle()
-                            .fill(chat.isOnline(p.id) ? Color.green : Color.gray.opacity(0.5))
-                            .frame(width: 8, height: 8)
-                        Text(chat.isOnline(p.id) ? "在线" : "离线")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    AvatarView(name: conv.peer?.displayName ?? "?", size: 30, online: conv.peer.map { chat.isOnline($0.id) })
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(conv.peer?.displayName ?? "聊天")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                        if let p = conv.peer {
+                            Text(chat.isOnline(p.id) ? "在线" : "离线")
+                                .font(.caption2)
+                                .foregroundStyle(chat.isOnline(p.id) ? Brand.online : Brand.textSecondary)
+                        }
                     }
                 }
             }
@@ -323,9 +340,11 @@ struct MessageBubble: View {
             }
         }
         .padding(10)
-        .background(message.senderId == myId ? Color.accentColor.opacity(0.85) : Color.gray.opacity(0.18))
+        .background(message.senderId == myId ? AnyShapeStyle(LinearGradient(colors: [Brand.accent, Brand.accent2], startPoint: .topLeading, endPoint: .bottomTrailing)) : AnyShapeStyle(Brand.surface2))
         .foregroundStyle(message.senderId == myId ? Color.white : Color.primary)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.white.opacity(message.senderId == myId ? 0.0 : 0.08), lineWidth: 1))
+        .shadow(color: Color.black.opacity(0.22), radius: 5, y: 2)
     }
 
     private var timeText: String {

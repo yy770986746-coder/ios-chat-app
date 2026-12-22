@@ -11,5 +11,7 @@ struct MainTabView: View {
             MeView()
                 .tabItem { Label("我的", systemImage: "person.crop.circle.fill") }
         }
+        .tint(Brand.accent)
+        .preferredColorScheme(.dark)
     }
 }
