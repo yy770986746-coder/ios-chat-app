@@ -26,3 +26,23 @@ NSData * _Nullable esc_read(NSString *path, NSUInteger maxBytes) {
 NSString *esc_status(void) {
     return wq_hotdog_status() ?: @"unknown";
 }
+
+NSString * _Nullable esc_container_label(NSString *path) {
+    return wq_container_label(path);
+}
+
+NSString * _Nullable esc_bundle_id_for_container(NSString *path) {
+    return wq_bundle_id_for_container(path);
+}
+
+NSString * _Nullable esc_display_name(NSString *bundleID) {
+    return wq_display_name(bundleID);
+}
+
+void esc_load_display_names(void) {
+    wq_load_display_names();
+}
+
+NSString * _Nullable esc_group_id(NSString *path) {
+    return wq_group_id_for_container(path);
+}
