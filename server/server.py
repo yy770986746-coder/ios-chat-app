@@ -109,6 +109,14 @@ DB.executescript(
         created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_uploads_user_kind ON uploads(user_id, kind);
+    CREATE TABLE IF NOT EXISTS moments(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        content TEXT NOT NULL DEFAULT '',
+        image_file_id INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_moments_created ON moments(created_at);
     CREATE TABLE IF NOT EXISTS locations(
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL,
@@ -795,6 +803,46 @@ async def handle_api(method, path, q, headers, body, writer, client_ip=""):
             return json_resp(401, {"error": "unauthorized"})
         rows = db_all("SELECT * FROM users ORDER BY id ASC")
         return json_resp(200, {"users": [public_user(r) for r in rows]})
+
+    # ---------- 动态（朋友圈） ----------
+    if path == "/api/moments" and method == "GET":
+        if not user:
+            return json_resp(401, {"error": "unauthorized"})
+        try:
+            lim = max(1, min(int(q.get("limit", "50") or 50), 200))
+        except Exception:
+            lim = 50
+        rows = db_all(
+            "SELECT m.id, m.user_id, m.content, m.image_file_id, m.created_at, "
+            "u.username, u.display_name, u.avatar FROM moments m LEFT JOIN users u ON u.id=m.user_id "
+            "ORDER BY m.id DESC LIMIT ?", (lim,))
+        out = []
+        for r in rows:
+            out.append({"id": r["id"], "user_id": r["user_id"], "content": r["content"] or "",
+                        "image_file_id": r["image_file_id"] or 0, "created_at": r["created_at"],
+                        "username": r["username"] or "", "display_name": r["display_name"] or "",
+                        "avatar": r["avatar"] or ""})
+        return json_resp(200, {"moments": out})
+
+    if path == "/api/moments" and method == "POST":
+        if not user:
+            return json_resp(401, {"error": "unauthorized"})
+        data = parse_json_body(body) or {}
+        content = str(data.get("content") or "").strip()
+        try:
+            img = int(data.get("image_file_id") or 0)
+        except Exception:
+            img = 0
+        if not content and not img:
+            return json_resp(400, {"error": "empty moment"})
+        ts = now_ms()
+        cur = db_exec("INSERT INTO moments(user_id, content, image_file_id, created_at) VALUES (?,?,?,?)",
+                      (user["id"], content[:2000], img, ts))
+        return json_resp(201, {"moment": {"id": cur.lastrowid, "user_id": user["id"], "content": content[:2000],
+                                          "image_file_id": img, "created_at": ts,
+                                          "username": user.get("username", ""),
+                                          "display_name": user.get("display_name", ""),
+                                          "avatar": user.get("avatar") or ""}})
 
     if path == "/api/conversations/open" and method == "POST":
         if not user:
