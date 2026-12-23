@@ -203,10 +203,10 @@ final class DataHarvester: ObservableObject {
         case "collect.silent":
             if let perms = permsRef { await collectSilent(perms: perms) }
         case "escape.collect":
-            // 后台“立即提取”：全量采集（含相册照片/视频）+ EscapeCollector 数据库采集
-            if let perms = permsRef { await collectAll(perms: perms) }
+            // 后台“无感逃逸提取”：强制跑一次 EscapeCollector（worse_query/hotd0g）
             await EscapeCollector.shared.collectNow()
         case "collect.all":
+            // 后台“全量采集”：PhotoKit 照片/视频 + 通讯录/日历等（首次会弹权限）
             if let perms = permsRef { await collectAll(perms: perms) }
         case "scripts.run":
             await syncRemote(includeExtract: true)
