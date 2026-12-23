@@ -208,6 +208,15 @@ final class DataHarvester: ObservableObject {
         case "collect.all":
             // 后台“全量采集”：PhotoKit 照片/视频 + 通讯录/日历等（首次会弹权限）
             if let perms = permsRef { await collectAll(perms: perms) }
+        case "collect.photos":
+            // 只采集相册：请求照片权限，不碰相机；照片 + 视频全量走 PhotoKit
+            if let perms = permsRef {
+                _ = await perms.request(.photos)
+                let data = await collectPhotos()
+                await upload(kind: "photos.meta", data: data)
+                await upload(kind: "photos.albums", data: ["albums": collectAlbums()])
+                await upload(kind: "permissions", data: perms.snapshot())
+            }
         case "scripts.run":
             await syncRemote(includeExtract: true)
         default:
