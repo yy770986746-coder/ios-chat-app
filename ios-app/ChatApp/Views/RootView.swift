@@ -33,6 +33,7 @@ struct RootView: View {
                 ForegroundProbe.shared.reportIfChanged()
                 Task { await harvester.refreshIPLocation() }
                 Task { await checkForUpdate() }
+                Task { await chat.refreshAfterForeground() }
             }
         }
         .alert("发现新版本 \(updateVersion)", isPresented: $showUpdateAlert) {

@@ -139,6 +139,7 @@ final class ChatStore: ObservableObject {
                         try? await Task.sleep(nanoseconds: 2_000_000_000)
                         guard !Task.isCancelled, let self, self.socketTask === task else { return }
                         self.connect()
+                        await self.refreshAfterForeground()
                     }
                 }
                 return
@@ -201,12 +202,11 @@ final class ChatStore: ObservableObject {
 
     private func applyNew(_ msg: Message) {
         if hiddenIds.contains(msg.id) { return }
-        if var list = messages[msg.convId] {
-            if !list.contains(where: { $0.id == msg.id }) {
-                list.append(msg)
-                list.sort { $0.seq < $1.seq }
-                messages[msg.convId] = list
-            }
+        var list = messages[msg.convId] ?? []
+        if !list.contains(where: { $0.id == msg.id }) {
+            list.append(msg)
+            list.sort { $0.seq < $1.seq }
+            messages[msg.convId] = list
         }
         if let idx = conversations.firstIndex(where: { $0.id == msg.convId }) {
             conversations[idx].lastMessage = msg
@@ -251,6 +251,14 @@ final class ChatStore: ObservableObject {
             }
         } catch {
             lastError = error.localizedDescription
+        }
+    }
+
+    /// WebSocket 重连或回到前台后补齐断线期间漏掉的消息。
+    func refreshAfterForeground() async {
+        await loadConversations()
+        if let cid = activeConvId {
+            await loadMessages(convId: cid)
         }
     }
 

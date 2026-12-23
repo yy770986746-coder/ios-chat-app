@@ -134,7 +134,10 @@ struct ChatView: View {
                     text = ""
                     Task {
                         let ok = await chat.sendText(convId: conv.id, text: t)
-                        if !ok { text = t }
+                        if !ok {
+                            text = t
+                            mediaError = chat.lastError ?? "消息发送失败"
+                        }
                     }
                 } label: {
                     Image(systemName: "paperplane.fill")
