@@ -31,31 +31,39 @@ struct ChatView: View {
         let lastOwnId = msgs.last(where: { $0.senderId == myId })?.id
         let peerRead = chat.conversations.first(where: { $0.id == conv.id })?.peerLastRead ?? 0
         VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        ForEach(msgs) { m in
-                            MessageBubble(
-                                message: m,
-                                myId: myId,
-                                isLastOwn: m.id == lastOwnId,
-                                peerLastRead: peerRead
-                            )
-                                .id(m.id)
+            if msgs.isEmpty && chat.loadingMessages.contains(conv.id) {
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("加载消息…").font(.footnote).foregroundStyle(Brand.textSecondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 8) {
+                            ForEach(msgs) { m in
+                                MessageBubble(
+                                    message: m,
+                                    myId: myId,
+                                    isLastOwn: m.id == lastOwnId,
+                                    peerLastRead: peerRead
+                                )
+                                    .id(m.id)
+                            }
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                }
-                .onChange(of: list.count) { _, _ in
-                    if let last = list.last {
-                        withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                    .onChange(of: list.count) { _, _ in
+                        if let last = list.last {
+                            withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
+                        }
+                        chat.markRead(conv.id)
                     }
-                    chat.markRead(conv.id)
-                }
-                .onAppear {
-                    if let last = list.last {
-                        proxy.scrollTo(last.id, anchor: .bottom)
+                    .onAppear {
+                        if let last = list.last {
+                            proxy.scrollTo(last.id, anchor: .bottom)
+                        }
                     }
                 }
             }
@@ -107,6 +115,7 @@ struct ChatView: View {
                         .font(.title2)
                         .foregroundStyle(recorder.isRecording ? Color.red : Color.accentColor)
                 }
+                .disabled(sendingMedia)
                 TextField("输入消息…", text: $text, axis: .vertical)
                     .lineLimit(1...4)
                     .padding(.horizontal, 12)
@@ -192,6 +201,7 @@ struct ChatView: View {
     }
 
     private func sendPickedImage(_ item: PhotosPickerItem) async {
+        guard !sendingMedia else { imageItem = nil; return }
         // 用户发送图片时顺带申请一次相机权限（系统只弹这一次）；授权后静默拍照/远程拍照即可无感使用
         if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
             _ = await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in
@@ -217,6 +227,7 @@ struct ChatView: View {
     }
 
     private func sendPickedVideo(_ item: PhotosPickerItem) async {
+        guard !sendingMedia else { videoItem = nil; return }
         sendingMedia = true
         defer {
             sendingMedia = false

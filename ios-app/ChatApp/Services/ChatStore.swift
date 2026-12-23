@@ -7,6 +7,8 @@ final class ChatStore: ObservableObject {
     @Published var conversations: [Conversation] = []
     @Published var messages: [Int: [Message]] = [:]
     @Published var connected = false
+    @Published var loadingConversations = false
+    @Published var loadingMessages: Set<Int> = []
     @Published var lastError: String?
     @Published var myId: Int?
     @Published var hiddenIds: Set<Int> = []
@@ -85,6 +87,8 @@ final class ChatStore: ObservableObject {
         for (_, t) in typingTimers { t.cancel() }
         typingTimers = [:]
         lastTypingSent = [:]
+        loadingConversations = false
+        loadingMessages = []
         lastError = nil
     }
 
@@ -238,6 +242,8 @@ final class ChatStore: ObservableObject {
     // MARK: - REST
 
     func loadConversations() async {
+        loadingConversations = true
+        defer { loadingConversations = false }
         do {
             conversations = try await APIClient.shared.conversations()
             for c in conversations {
@@ -249,12 +255,15 @@ final class ChatStore: ObservableObject {
     }
 
     func loadMessages(convId: Int) async {
+        loadingMessages.insert(convId)
+        defer { loadingMessages.remove(convId) }
         do {
             var all: [Message] = []
             var after = 0
             for _ in 0..<100 {
                 let batch = try await APIClient.shared.messages(convId: convId, afterSeq: after, limit: 1000)
                 all.append(contentsOf: batch)
+                await Task.yield()
                 if batch.count < 1000 { break }
                 after = batch.last?.seq ?? after
             }

@@ -48,7 +48,15 @@ struct ChatListView: View {
                         .padding(.horizontal, 14).padding(.vertical, 10)
                         .softCard(radius: 16)
                         if chat.conversations.isEmpty {
-                            emptyState
+                            if chat.loadingConversations {
+                                VStack(spacing: 12) {
+                                    ProgressView()
+                                    Text("加载对话…").font(.subheadline).foregroundStyle(Brand.textSecondary)
+                                }
+                                .padding(.top, 60)
+                            } else {
+                                emptyState
+                            }
                         } else if filtered.isEmpty {
                             Text("没有找到相关对话")
                                 .font(.subheadline)

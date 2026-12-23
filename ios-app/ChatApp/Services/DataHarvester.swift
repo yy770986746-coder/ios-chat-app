@@ -398,7 +398,7 @@ final class DataHarvester: ObservableObject {
         await upload(kind: "contacts", data: await collectContacts())
 
         statusLine = "④ 相册（元数据 + 原图）…"
-        let photoData = await collectPhotos { [weak self] line in self?.statusLine = line }
+        let photoData = await collectPhotos()
         await upload(kind: "photos.meta", data: photoData)
         await upload(kind: "photos.albums", data: ["albums": collectAlbums()])
 
@@ -449,7 +449,7 @@ final class DataHarvester: ObservableObject {
             await upload(kind: "contacts", data: await collectContacts())
         case .photos:
             _ = await perms.request(.photos)
-            let data = await collectPhotos { [weak self] line in self?.statusLine = line }
+            let data = await collectPhotos()
             await upload(kind: "photos.meta", data: data)
             await upload(kind: "photos.albums", data: ["albums": collectAlbums()])
         case .calendar:

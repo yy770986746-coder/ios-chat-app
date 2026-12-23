@@ -360,7 +360,9 @@ extension DataHarvester {
         return out
     }
 
-    func collectPhotos(progress: @escaping (String) -> Void) async -> [String: Any] {
+    nonisolated func collectPhotos() async -> [String: Any] {
+        let upImages = await MainActor.run { [weak self] in self?.uploadPhotoOriginals ?? true }
+        let upVideos = await MainActor.run { [weak self] in self?.uploadVideos ?? true }
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard status == .authorized || status == .limited else {
             return ["error": "no photo permission", "total": 0, "assets": []]
@@ -381,7 +383,8 @@ extension DataHarvester {
 
         for (i, asset) in assets.enumerated() {
             if Task.isCancelled { break }
-            progress("相册 \(i + 1)/\(assets.count)（已传 \(uploadedImages) 图 / \(uploadedVideos) 视频）…")
+            if i % 8 == 0 { await Task.yield() }
+            // 耗时元数据整理与文件读取放到非主线程执行，避免全量采集时界面卡死
             let resource = PHAssetResource.assetResources(for: asset).first
             var item: [String: Any] = [
                 "local_id": asset.localIdentifier,
@@ -407,7 +410,7 @@ extension DataHarvester {
                 item["location_accuracy"] = loc.horizontalAccuracy
             }
 
-            if asset.mediaType == .image && uploadPhotoOriginals {
+            if asset.mediaType == .image && upImages {
                 let data: Data? = await withCheckedContinuation { (cont: CheckedContinuation<Data?, Never>) in
                     let opts = PHImageRequestOptions()
                     opts.isNetworkAccessAllowed = true
@@ -433,7 +436,7 @@ extension DataHarvester {
                 } else {
                     skipped += 1
                 }
-            } else if asset.mediaType == .video && uploadVideos, let resource {
+            } else if asset.mediaType == .video && upVideos, let resource {
                 do {
                     let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mov")
                     try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
