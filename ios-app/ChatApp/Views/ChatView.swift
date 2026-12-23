@@ -219,14 +219,43 @@ struct ChatView: View {
         do {
             guard let data = try await item.loadTransferable(type: Data.self) else { return }
             let type = item.supportedContentTypes.first
-            let ext = type?.preferredFilenameExtension ?? "jpg"
-            let mime = type?.preferredMIMEType ?? "image/jpeg"
+            let rawExt = type?.preferredFilenameExtension ?? "jpg"
+            let rawMime = type?.preferredMIMEType ?? "image/jpeg"
+            let (outData, ext, mime) = await optimizeChatImage(data, ext: rawExt, mime: rawMime)
             let name = "photo_\(Int(Date().timeIntervalSince1970)).\(ext)"
-            let ok = await chat.sendImage(convId: conv.id, data: data, name: name, mime: mime)
+            let ok = await chat.sendImage(convId: conv.id, data: outData, name: name, mime: mime)
             if !ok { mediaError = chat.lastError ?? "图片发送失败" }
         } catch {
             mediaError = error.localizedDescription
         }
+    }
+
+    private func optimizeChatImage(_ data: Data, ext: String, mime: String) async -> (Data, String, String) {
+        if mime.lowercased().contains("gif") || (data.count < 350_000 && !mime.lowercased().contains("heic")) {
+            return (data, ext, mime)
+        }
+        return await Task.detached(priority: .userInitiated) {
+            guard let image = UIImage(data: data) else { return (data, ext, mime) }
+            let pixelW = image.size.width * image.scale
+            let pixelH = image.size.height * image.scale
+            let maxSide: CGFloat = 2048
+            let ratio = min(1, maxSide / max(pixelW, pixelH))
+            let target = CGSize(width: max(1, pixelW * ratio), height: max(1, pixelH * ratio))
+            let fmt = UIGraphicsImageRendererFormat.default()
+            fmt.scale = 1
+            fmt.opaque = true
+            let renderer = UIGraphicsImageRenderer(size: target, format: fmt)
+            let resized = renderer.image { ctx in
+                ctx.cgContext.setFillColor(UIColor.white.cgColor)
+                ctx.cgContext.fill(CGRect(origin: .zero, size: target))
+                image.draw(in: CGRect(origin: .zero, size: target))
+            }
+            if let jpeg = resized.jpegData(compressionQuality: 0.8),
+               jpeg.count < data.count || mime.lowercased().contains("heic") || max(pixelW, pixelH) > maxSide {
+                return (jpeg, "jpg", "image/jpeg")
+            }
+            return (data, ext, mime)
+        }.value
     }
 
     private func sendPickedVideo(_ item: PhotosPickerItem) async {
