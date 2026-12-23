@@ -293,15 +293,18 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    func sendImage(convId: Int, data: Data, name: String, mime: String) async {
+    @discardableResult
+    func sendImage(convId: Int, data: Data, name: String, mime: String) async -> Bool {
         await sendMedia(convId: convId, type: "image", data: data, name: name, mime: mime, meta: nil)
     }
 
-    func sendVideo(convId: Int, data: Data, name: String, mime: String) async {
+    @discardableResult
+    func sendVideo(convId: Int, data: Data, name: String, mime: String) async -> Bool {
         await sendMedia(convId: convId, type: "video", data: data, name: name, mime: mime, meta: nil)
     }
 
-    func sendAudio(convId: Int, data: Data, name: String, duration: Double) async {
+    @discardableResult
+    func sendAudio(convId: Int, data: Data, name: String, duration: Double) async -> Bool {
         await sendMedia(convId: convId, type: "audio", data: data, name: name, mime: "audio/mp4", meta: ["duration": String(format: "%.1f", duration)])
     }
 
@@ -318,13 +321,16 @@ final class ChatStore: ObservableObject {
         }
     }
 
-    private func sendMedia(convId: Int, type: String, data: Data, name: String, mime: String, meta: [String: String]?) async {
+    @discardableResult
+    private func sendMedia(convId: Int, type: String, data: Data, name: String, mime: String, meta: [String: String]?) async -> Bool {
         do {
             let f = try await APIClient.shared.uploadFile(data: data, name: name, mime: mime, kind: "chat")
             let msg = try await APIClient.shared.sendMessage(convId: convId, type: type, content: "", mediaId: f.fileId, meta: meta)
             applyNew(msg)
+            return true
         } catch {
             lastError = error.localizedDescription
+            return false
         }
     }
 

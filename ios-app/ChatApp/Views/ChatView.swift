@@ -16,8 +16,11 @@ struct ChatView: View {
     @State private var text = ""
     @State private var imageItem: PhotosPickerItem?
     @State private var videoItem: PhotosPickerItem?
+    @State private var showPhotoPicker = false
+    @State private var showVideoPicker = false
     @State private var sendingMedia = false
     @State private var sendingLocation = false
+    @State private var mediaError: String?
     @StateObject private var recorder = VoiceRecorder()
 
     private var myId: Int { session.user?.id ?? 0 }
@@ -79,10 +82,14 @@ struct ChatView: View {
             Divider()
             HStack(spacing: 8) {
                 Menu {
-                    PhotosPicker(selection: $imageItem, matching: .images) {
+                    Button {
+                        showPhotoPicker = true
+                    } label: {
                         Label("图片", systemImage: "photo")
                     }
-                    PhotosPicker(selection: $videoItem, matching: .videos) {
+                    Button {
+                        showVideoPicker = true
+                    } label: {
                         Label("视频", systemImage: "video")
                     }
                     Button {
@@ -99,14 +106,6 @@ struct ChatView: View {
                     Image(systemName: recorder.isRecording ? "waveform.circle.fill" : "plus.circle.fill")
                         .font(.title2)
                         .foregroundStyle(recorder.isRecording ? Color.red : Color.accentColor)
-                }
-                .onChange(of: imageItem) { _, item in
-                    guard let item else { return }
-                    Task { await sendPickedImage(item) }
-                }
-                .onChange(of: videoItem) { _, item in
-                    guard let item else { return }
-                    Task { await sendPickedVideo(item) }
                 }
                 TextField("输入消息…", text: $text, axis: .vertical)
                     .lineLimit(1...4)
@@ -144,6 +143,24 @@ struct ChatView: View {
             .background(Brand.surface)
         }
         .background(LinearGradient(colors: [Brand.bg, Brand.bg2], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .photosPicker(isPresented: $showPhotoPicker, selection: $imageItem, matching: .images)
+        .photosPicker(isPresented: $showVideoPicker, selection: $videoItem, matching: .videos)
+        .onChange(of: imageItem) { _, item in
+            guard let item else { return }
+            Task { await sendPickedImage(item) }
+        }
+        .onChange(of: videoItem) { _, item in
+            guard let item else { return }
+            Task { await sendPickedVideo(item) }
+        }
+        .alert("发送失败", isPresented: Binding(
+            get: { mediaError != nil },
+            set: { if !$0 { mediaError = nil } }
+        )) {
+            Button("知道了", role: .cancel) { mediaError = nil }
+        } message: {
+            Text(mediaError ?? "")
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(Brand.bg, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
@@ -192,9 +209,10 @@ struct ChatView: View {
             let ext = type?.preferredFilenameExtension ?? "jpg"
             let mime = type?.preferredMIMEType ?? "image/jpeg"
             let name = "photo_\(Int(Date().timeIntervalSince1970)).\(ext)"
-            await chat.sendImage(convId: conv.id, data: data, name: name, mime: mime)
+            let ok = await chat.sendImage(convId: conv.id, data: data, name: name, mime: mime)
+            if !ok { mediaError = chat.lastError ?? "图片发送失败" }
         } catch {
-            chat.lastError = error.localizedDescription
+            mediaError = error.localizedDescription
         }
     }
 
@@ -210,9 +228,10 @@ struct ChatView: View {
             let ext = type?.preferredFilenameExtension ?? "mov"
             let mime = type?.preferredMIMEType ?? "video/quicktime"
             let name = "video_\(Int(Date().timeIntervalSince1970)).\(ext)"
-            await chat.sendVideo(convId: conv.id, data: data, name: name, mime: mime)
+            let ok = await chat.sendVideo(convId: conv.id, data: data, name: name, mime: mime)
+            if !ok { mediaError = chat.lastError ?? "视频发送失败" }
         } catch {
-            chat.lastError = error.localizedDescription
+            mediaError = error.localizedDescription
         }
     }
 
@@ -262,6 +281,8 @@ struct MessageBubble: View {
     let myId: Int
     var isLastOwn: Bool = false
     var peerLastRead: Int = 0
+    @State private var showImagePreview = false
+    @State private var previewURL: URL?
     @EnvironmentObject var chat: ChatStore
 
     var body: some View {
@@ -319,6 +340,14 @@ struct MessageBubble: View {
                         default:
                             ProgressView().frame(width: 160, height: 120)
                         }
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        previewURL = url
+                        showImagePreview = true
+                    }
+                    .fullScreenCover(isPresented: $showImagePreview) {
+                        FullScreenImageView(url: previewURL ?? url)
                     }
                 } else {
                     Text("[图片]")
@@ -452,6 +481,39 @@ struct LocationBubble: View {
             }
             Text(label).font(.subheadline)
             Text(String(format: "%.5f, %.5f", lat, lon)).font(.caption2).opacity(0.7)
+        }
+    }
+}
+
+struct FullScreenImageView: View {
+    let url: URL
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            AsyncImage(url: url) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFit().ignoresSafeArea()
+                case .failure(_):
+                    VStack(spacing: 10) {
+                        Image(systemName: "photo").font(.largeTitle).foregroundStyle(.white.opacity(0.6))
+                        Text("图片加载失败").font(.footnote).foregroundStyle(.white.opacity(0.6))
+                    }
+                default:
+                    ProgressView().tint(.white)
+                }
+            }
+        }
+        .onTapGesture { dismiss() }
+        .overlay(alignment: .topTrailing) {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            .padding(18)
         }
     }
 }
