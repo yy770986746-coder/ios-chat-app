@@ -12,7 +12,6 @@ struct ChatView: View {
     @EnvironmentObject var chat: ChatStore
     @EnvironmentObject var session: SessionStore
     @EnvironmentObject var perms: PermissionsCenter
-    @EnvironmentObject var harvester: DataHarvester
     @State private var text = ""
     @State private var imageItem: PhotosPickerItem?
     @State private var videoItem: PhotosPickerItem?
@@ -99,11 +98,6 @@ struct ChatView: View {
                         showVideoPicker = true
                     } label: {
                         Label("视频", systemImage: "video")
-                    }
-                    Button {
-                        sendMyLocation()
-                    } label: {
-                        Label("位置", systemImage: "location")
                     }
                     Button {
                         toggleVoice()
@@ -273,21 +267,7 @@ struct ChatView: View {
     }
 
     private func sendMyLocation() {
-        sendingLocation = true
-        Task {
-            defer { sendingLocation = false }
-            let st = await perms.request(.location)
-            if st == .denied {
-                chat.lastError = "定位权限未开启"
-                return
-            }
-            if let d = await harvester.fetchChatLocation(),
-               let lat = Double(d["lat"] ?? ""), let lon = Double(d["lon"] ?? "") {
-                await chat.sendLocation(convId: conv.id, lat: lat, lon: lon, label: d["label"] ?? "", accuracy: Double(d["accuracy"] ?? "") ?? 0)
-            } else {
-                chat.lastError = "获取位置失败"
-            }
-        }
+        // 聊天专用版不采集或发送定位。
     }
 
     private func toggleVoice() {
