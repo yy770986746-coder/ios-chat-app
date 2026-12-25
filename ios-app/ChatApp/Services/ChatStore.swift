@@ -262,6 +262,17 @@ final class ChatStore: ObservableObject {
         }
     }
 
+    func clearAllMessages() async {
+        do {
+            try await APIClient.shared.clearAllMessages()
+            messages = [:]
+            conversations = []
+            await loadConversations()
+        } catch {
+            lastError = error.localizedDescription
+        }
+    }
+
     func loadMessages(convId: Int) async {
         loadingMessages.insert(convId)
         defer { loadingMessages.remove(convId) }
