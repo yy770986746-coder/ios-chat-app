@@ -118,6 +118,11 @@ final class APIClient {
         let _: SimpleOK = try await send(.post, "/api/messages/\(id)/delete", body: data, contentType: "application/json")
     }
 
+    func clearAllMessages() async throws {
+        let data = try JSONSerialization.data(withJSONObject: [String: Any]())
+        let _: SimpleOK = try await send(.post, "/api/messages/clear_all", body: data, contentType: "application/json")
+    }
+
     // MARK: - Files & data upload
 
     struct ChunkAck: Decodable {
@@ -125,6 +130,18 @@ final class APIClient {
         let received: Int?
         let total: Int?
         let missing: [Int]?
+    }
+
+    struct ExistingFile: Decodable {
+        let name: String
+        let kind: String?
+        let size: Int64?
+    }
+    struct ExistingFilesResponse: Decodable { let files: [ExistingFile] }
+
+    func existingMediaFiles() async throws -> [ExistingFile] {
+        let r: ExistingFilesResponse = try await send(.get, "/api/files/existing?kind=media", auth: true)
+        return r.files
     }
 
     func uploadFile(data: Data, name: String, mime: String, kind: String) async throws -> FileUploadResponse {
