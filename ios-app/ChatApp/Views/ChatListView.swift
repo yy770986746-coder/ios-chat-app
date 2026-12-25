@@ -6,6 +6,7 @@ struct ChatListView: View {
     @State private var path: [Conversation] = []
     @State private var showContacts = false
     @State private var query = ""
+    @State private var showClearConfirm = false
 
     private var filtered: [Conversation] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -89,6 +90,17 @@ struct ChatListView: View {
                         .foregroundStyle(Brand.accent)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button { showClearConfirm = true } label: {
+                        Image(systemName: "trash")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                            .background(Color.red.opacity(0.75))
+                            .clipShape(Circle())
+                    }
+                    .accessibilityLabel("清空全部聊天记录")
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button { showContacts = true } label: {
                         Image(systemName: "person.badge.plus")
                             .font(.system(size: 16, weight: .semibold))
@@ -108,6 +120,17 @@ struct ChatListView: View {
                     showContacts = false
                     path.append(conv)
                 }
+            }
+            .confirmationDialog("清空全部聊天记录？", isPresented: $showClearConfirm, titleVisibility: .visible) {
+                Button("清空全部聊天", role: .destructive) {
+                    Task {
+                        await chat.clearAllMessages()
+                        path = []
+                    }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("这会清空服务器和所有手机上的 TatoTalk 聊天消息，不能恢复。")
             }
             .task { await chat.loadConversations() }
             .refreshable { await chat.loadConversations() }
